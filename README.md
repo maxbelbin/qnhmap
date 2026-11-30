@@ -5,10 +5,12 @@ A vatSys plugin for Australian en route controllers. It displays the Bureau of M
 ## Install on Windows
 
 1. Download **[AreaQNH-v0.1.3.zip](https://github.com/maxbelbin/qnhmap/releases/download/v0.1.3/AreaQNH-v0.1.3.zip)** and close vatSys.
-2. Right-click the ZIP and open **Properties**. If Windows offers **Unblock**, select it before extracting.
+2. Right-click the downloaded ZIP and open **Properties → General**. If **Unblock** appears, tick it and click **OK** before extracting. This covers both DLLs.
 3. Choose **Extract All**. Set the destination to your active Australia profile's **Plugins** folder, usually `Documents\vatSys Files\Profiles\Australia\Plugins\`. The ZIP creates **AreaQNH**. When upgrading, allow Windows to replace the existing files.
 4. Check that `AreaQNH.dll` and `0Harmony.dll` are together in `Plugins\AreaQNH\`. A copy of the installation instructions is in `AreaQNH\INSTALL.txt`.
 5. Start vatSys with the Australia profile and enable **QNH_AREA** on the radar display. Under **Tools → Area QNH details**, select an area to read the pressures, UTC validity and Bureau wording. **Refresh now** checks immediately.
+
+**Already extracted the ZIP and the plugin won't load?** Close vatSys. In `Plugins\AreaQNH\`, right-click `AreaQNH.dll` and `0Harmony.dll` in turn. Open **Properties → General** for each file, tick **Unblock** wherever it appears and click **OK**. Restart vatSys.
 
 To uninstall, close vatSys and remove the plugin’s AreaQNH folder.
 
@@ -41,6 +43,8 @@ Version **0.1.3** was tested with the Australia AIRAC 2612a profile and consecut
 
 ## Source and build
 
+If you downloaded the source as a ZIP on Windows, open its **Properties → General**, tick **Unblock** if offered and click **OK** before extracting. If you already extracted the source, check the same setting on the bundled `AreaQNH\0Harmony.dll` before building.
+
 With a .NET SDK and the .NET Framework 4.7.2 targeting pack installed, run these commands from the repository root. Set `VatSysBin` to the folder containing your `vatSys.exe`. Building the checks also builds the plugin.
 
 ```powershell
@@ -48,7 +52,7 @@ dotnet build .\Source\Tests\Checks.csproj -c Release '-p:VatSysBin=C:\Program Fi
 .\Source\Tests\bin\Release\net472\AreaQNH.Checks.exe
 ```
 
-To install your own build, use `Source\bin\Release\net472\AreaQNH.dll` in the **AreaQNH** installation folder alongside `0Harmony.dll`.
+To install your own build, use `Source\bin\Release\net472\AreaQNH.dll` in the **AreaQNH** installation folder alongside `0Harmony.dll`. If you share the build, include `INSTALL.txt` and `Harmony-LICENSE.txt` from the repository’s `AreaQNH` folder in the ZIP with both DLLs.
 
 ## References
 

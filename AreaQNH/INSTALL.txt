@@ -1,0 +1,31 @@
+Area QNH Overlay v0.1.3 for vatSys
+Windows installation
+
+1. Close vatSys. Download AreaQNH-v0.1.3.zip from the GitHub release.
+2. Right-click the downloaded ZIP and open Properties > General. If Windows
+   shows Unblock, tick it and click OK before extracting. This covers both
+   DLLs.
+3. Right-click the ZIP and select Extract All. Set the destination to
+   the Plugins folder of your active Australia profile. The usual path is
+
+   Documents\vatSys Files\Profiles\Australia\Plugins\
+
+   The ZIP creates the AreaQNH folder. When upgrading, allow Windows to
+   replace the existing plugin files.
+4. Check that both DLLs are in the same folder.
+
+   Plugins\AreaQNH\AreaQNH.dll
+   Plugins\AreaQNH\0Harmony.dll
+
+5. Start vatSys with the Australia profile. Enable QNH_AREA in the radar
+   display's maps menu. Open Tools > Area QNH details to see the current
+   pressures, UTC validity and forecast source. Refresh now checks immediately.
+
+Already extracted the ZIP and the plugin won't load?
+
+Close vatSys. In Plugins\AreaQNH\, right-click AreaQNH.dll and 0Harmony.dll
+in turn. Open Properties > General for each file. Tick Unblock wherever it
+appears and click OK. Restart vatSys.
+
+The plugin checks for new forecasts every 30 minutes. To uninstall, close
+vatSys and remove just the AreaQNH folder from your profile's Plugins folder.
