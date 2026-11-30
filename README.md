@@ -14,6 +14,20 @@ A vatSys plugin for Australian en route controllers. It displays the Bureau of M
 
 To uninstall, close vatSys and remove the plugin’s AreaQNH folder.
 
+## Screenshots
+
+**Australia-wide overlay.** The forecast QNH appears beneath each area number. In this view, Area 80 shows 1010 hPa.
+
+![Australian radar scope with yellow QNH area outlines and pressure labels across the mainland and Tasmania](docs/screenshots/australia-qnh-overlay.png)
+
+**Split forecast in Area 43.** The dashed yellow line separates the 1011 hPa and 1013 hPa portions of the same area.
+
+![Close-up of Area 43 with 1011 beneath the area number and 1013 on the other side of the dashed line](docs/screenshots/area-43-split.png)
+
+**Area QNH details.** Select an area to read the Bureau’s bulletin beneath the table. This v0.1.2 screenshot shows Area 20 selected and the forecast validity in UTC.
+
+![Area QNH details window showing 31 current areas and the selected Area 20 bulletin](docs/screenshots/area-qnh-details.png)
+
 ## Reading the overlay
 
 | On the scope | Meaning |
