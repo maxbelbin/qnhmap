@@ -1,2 +1,59 @@
 # Area QNH Overlay
+
 A vatSys plugin for Australian en route controllers. It displays the Bureau of Meteorology’s forecast QNH beneath each area number on the QNH_AREA overlay and updates pressures and split-area boundaries every 30 minutes.
+
+## Install on Windows
+
+1. Close vatSys and download the `main` branch ZIP. [Download Area QNH Overlay](https://github.com/maxbelbin/qnhmap/archive/refs/heads/main.zip)
+2. If Windows offers **Unblock** in the ZIP’s **Properties**, select it before extracting. Open the extracted `qnhmap-main` folder and copy its **AreaQNH** folder into your active Australia profile’s **Plugins** directory. Replace the existing files when upgrading.
+3. Check that `AreaQNH.dll` and `0Harmony.dll` are together in `Documents\vatSys Files\Profiles\Australia\Plugins\AreaQNH\`. The **Source** folder is for developing the plugin.
+4. Start vatSys with the Australia profile and enable **QNH_AREA** on the radar display. Under **Tools → Area QNH details**, select an area to read its pressures, UTC validity and the Bureau wording. **Refresh now** checks immediately.
+
+To uninstall, close vatSys and remove the plugin’s AreaQNH folder.
+
+## Reading the overlay
+
+| On the scope | Meaning |
+| --- | --- |
+| A number below **Area NN** | Current forecast QNH at the area-number position, in hPa. |
+| Dashed line with values on either side | A published geographic subdivision. The other values sit inside their respective portions. Zoom in if nearby labels are crowded. |
+| **1011/1014** below the title | The area-number position is outside the outline or on the dividing line. The title shows both values, and each portion has its own label. |
+| `SPLIT 1011/1014*` | The bulletin gives multiple values but a boundary could not be resolved. **Tools → Area QNH details** identifies the problem and shows the full wording. |
+| **SEE TOOLS** | The wording needs interpretation, for example a time-qualified change. Read the full forecast in the details window. |
+| **NO DATA** | There is no forecast in hand valid for this area at the current UTC time. |
+
+The plugin checks on startup and every **30 minutes**. It also checks at expiry if a replacement bulletin is missing. On Windows it uses PowerShell’s **Invoke-WebRequest** and falls back to the system **curl.exe** if that request fails. Each attempt has a 16-second deadline. If the Bureau page is unavailable or has gaps, the plugin checks the Australia profile’s Area QNH chart for the missing current data.
+
+The details window names the source being contacted and displays the result. If both sources have moved on to the next bulletin and no current issue is cached, the window gives the next start time. A downloaded future bulletin takes effect at its published UTC start. Moved split lines are replaced and merged areas lose their old lines. Cached pressures expire at the Bureau’s published time. The cache is under `%LOCALAPPDATA%\vatSys\AreaQNH`.
+
+## How boundaries are drawn
+
+The plugin reads the outlines and label positions from the loaded profile. It resolves named aerodromes and fixes through vatSys navigation data and reads explicit forecast coordinates, meridians and parallels. It understands compass-side, BETWEEN and REST clauses, including multi-fix paths and several subdivisions in one area.
+
+The published text supplies the fixes. To draw a complete division, the plugin continues the first and last legs along their bearings on the map plane and clips the result to the displayed zone outline. The charted line is therefore a reconstruction from the written forecast. If a fix or region cannot be located confidently, the details window retains the source wording.
+
+## Compatibility and verification
+
+Built for .NET Framework 4.7.2 against vatSys **0.4.9305.35667**. For the drawing pass, the plugin uses Harmony 2.3.6, the same binary shipped with HoldPlugin 1.0.0 in the Australia profile. It draws into vatSys’s existing map pass, so a client update that changes the renderer can require a plugin update.
+
+Version **0.1.3** was tested with the Australia AIRAC 2612a profile and consecutive Bureau bulletins covering 31 mapped areas. The regression checks cover amendments, gaps in the Bureau feed, damaged cache entries, split lines and pressure labels.
+
+## Source and build
+
+With a .NET SDK and the .NET Framework 4.7.2 targeting pack installed, run these commands from the repository root. Set `VatSysBin` to the folder containing your `vatSys.exe`. Building the checks also builds the plugin.
+
+```powershell
+dotnet build .\Source\Tests\Checks.csproj -c Release '-p:VatSysBin=C:\Program Files (x86)\vatSys\bin'
+.\Source\Tests\bin\Release\net472\AreaQNH.Checks.exe
+```
+
+To install your own build, use `Source\bin\Release\net472\AreaQNH.dll` in the **AreaQNH** installation folder alongside `0Harmony.dll`.
+
+## References
+
+- [Bureau of Meteorology Area QNH forecast](https://www.bom.gov.au/aviation/forecasts/area-qnh/)
+- [Bureau of Meteorology guide to Area QNH and subdivisions](https://www.bom.gov.au/aviation/data/education/area-qnh.pdf)
+- [Area QNH chart used by the Australia profile](https://areaqnh.actuallyleviticus.xyz/static.html)
+- [VATPAC Australia profile QNH map](https://github.com/vatSys/australia-dataset/blob/master/Maps/QNH_Area.xml)
+- [vatSys plugin SDK](https://virtualairtrafficsystem.com/docs/sdk/)
+- [Harmony](https://github.com/pardeike/Harmony). Its licence is included with the plugin.

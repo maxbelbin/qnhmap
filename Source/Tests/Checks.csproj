@@ -1,0 +1,17 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net472</TargetFramework>
+    <OutputType>Exe</OutputType>
+    <PlatformTarget>x86</PlatformTarget>
+    <AssemblyName>AreaQNH.Checks</AssemblyName>
+    <VatSysBin Condition="'$(VatSysBin)' == ''">$(MSBuildProgramFiles32)\vatSys\bin</VatSysBin>
+  </PropertyGroup>
+  <ItemGroup>
+    <Reference Include="System.Windows.Forms" />
+    <Reference Include="System.Xml.Linq" />
+    <Reference Include="SharpDX"><HintPath>$(VatSysBin)\SharpDX.dll</HintPath></Reference>
+    <Reference Include="SharpDX.Mathematics"><HintPath>$(VatSysBin)\SharpDX.Mathematics.dll</HintPath></Reference>
+    <ProjectReference Include="..\AreaQNH.csproj" />
+    <Reference Include="vatSys"><HintPath>$(VatSysBin)\vatSys.exe</HintPath></Reference>
+  </ItemGroup>
+</Project>
