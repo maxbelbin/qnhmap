@@ -4,10 +4,11 @@ A vatSys plugin for Australian en route controllers. It displays the Bureau of M
 
 ## Install on Windows
 
-1. Close vatSys and download the `main` branch ZIP. [Download Area QNH Overlay](https://github.com/maxbelbin/qnhmap/archive/refs/heads/main.zip)
-2. If Windows offers **Unblock** in the ZIP’s **Properties**, select it before extracting. Open the extracted `qnhmap-main` folder and copy its **AreaQNH** folder into your active Australia profile’s **Plugins** directory. Replace the existing files when upgrading.
-3. Check that `AreaQNH.dll` and `0Harmony.dll` are together in `Documents\vatSys Files\Profiles\Australia\Plugins\AreaQNH\`. The **Source** folder is for developing the plugin.
-4. Start vatSys with the Australia profile and enable **QNH_AREA** on the radar display. Under **Tools → Area QNH details**, select an area to read its pressures, UTC validity and the Bureau wording. **Refresh now** checks immediately.
+1. Download **[AreaQNH-v0.1.3.zip](https://github.com/maxbelbin/qnhmap/releases/download/v0.1.3/AreaQNH-v0.1.3.zip)** and close vatSys.
+2. Right-click the ZIP and open **Properties**. If Windows offers **Unblock**, select it before extracting.
+3. Choose **Extract All**. Set the destination to your active Australia profile's **Plugins** folder, usually `Documents\vatSys Files\Profiles\Australia\Plugins\`. The ZIP creates **AreaQNH**. When upgrading, allow Windows to replace the existing files.
+4. Check that `AreaQNH.dll` and `0Harmony.dll` are together in `Plugins\AreaQNH\`. A copy of the installation instructions is in `AreaQNH\INSTALL.txt`.
+5. Start vatSys with the Australia profile and enable **QNH_AREA** on the radar display. Under **Tools → Area QNH details**, select an area to read the pressures, UTC validity and Bureau wording. **Refresh now** checks immediately.
 
 To uninstall, close vatSys and remove the plugin’s AreaQNH folder.
 
