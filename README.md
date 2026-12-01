@@ -4,13 +4,15 @@ A vatSys plugin for Australian en route controllers. It displays the Bureau of M
 
 ## Install on Windows
 
-1. Download **[AreaQNH-v0.1.4.zip](https://github.com/maxbelbin/qnhmap/releases/download/v0.1.4/AreaQNH-v0.1.4.zip)** and close vatSys.
+1. For the published v0.1.4 release, download **[AreaQNH-v0.1.4.zip](https://github.com/maxbelbin/qnhmap/releases/download/v0.1.4/AreaQNH-v0.1.4.zip)** and close vatSys.
 2. Right-click the downloaded ZIP and open **Properties → General**. If **Unblock** appears, tick it and click **OK** before extracting. This covers both DLLs.
 3. Choose **Extract All**. Set the destination to your active Australia profile's **Plugins** folder, usually `Documents\vatSys Files\Profiles\Australia\Plugins\`. The ZIP creates **AreaQNH**. When upgrading, allow Windows to replace the existing files.
 4. Check that `AreaQNH.dll` and `0Harmony.dll` are together in `Plugins\AreaQNH\`. A copy of the installation instructions is in `AreaQNH\INSTALL.txt`.
 5. Start vatSys with the Australia profile and enable **QNH_AREA** on the radar display. Under **Tools → Area QNH details**, select an area to read the pressures, UTC validity and Bureau wording. **Refresh now** checks immediately.
 
 **Already extracted the ZIP and the plugin won't load?** Close vatSys. In `Plugins\AreaQNH\`, right-click `AreaQNH.dll` and `0Harmony.dll` in turn. Open **Properties → General** for each file, tick **Unblock** wherever it appears and click **OK**. Restart vatSys.
+
+To test the v0.1.5 build from this branch, close vatSys and replace the installed `AreaQNH.dll` with the file in this repository’s `AreaQNH` folder. The details window shows the installed version in its title.
 
 To uninstall, close vatSys and remove the plugin’s AreaQNH folder.
 
@@ -37,9 +39,12 @@ To uninstall, close vatSys and remove the plugin’s AreaQNH folder.
 | **1011/1014** below the title | The area-number position is outside the outline or on the dividing line. The title shows both values, and each portion has its own label. |
 | `SPLIT 1011/1014*` | The bulletin gives multiple values but a boundary could not be resolved. **Tools → Area QNH details** identifies the problem and shows the full wording. |
 | **SEE TOOLS** | The wording needs interpretation, for example a time-qualified change. Read the full forecast in the details window. |
-| **NO DATA** | There is no forecast in hand valid for this area at the current UTC time. |
+| **NEXT 1000Z** | The next bulletin starts at 10:00 UTC. No current issue for this area was available from the sources or the local cache. |
+| **NO DATA** | There is no current or upcoming bulletin in hand for this area. |
 
-The plugin checks on startup and every **30 minutes**. It also checks at expiry if a replacement bulletin is missing. On Windows it uses PowerShell’s **Invoke-WebRequest** and falls back to the system **curl.exe** if that request fails. Each attempt has a 16-second deadline. If the Bureau page is unavailable or has gaps, the plugin checks the Australia profile’s Area QNH chart for the missing current data.
+The plugin checks on startup and every **30 minutes** with full coverage. It checks at expiry when a replacement is missing and retries after **5 minutes** while mapped areas lack current QNHs. On Windows it uses PowerShell’s **Invoke-WebRequest** and falls back to the system **curl.exe** if that request fails. Each attempt has a 16-second deadline. If the Bureau page is unavailable or shows only the next issue for a mapped area, the plugin checks the Air Oceanic archive for the still-active Bureau issue. If areas are still missing, it checks the Bureau’s national XML product (IDY40000) and the Australia profile’s chart.
+
+Each successful download is saved as it arrives. For example, at 09:31 UTC an available 07:00–10:00 UTC issue stays on the scope, including its most recent effective amendment. At 10:00 UTC the plugin switches to the queued 10:00–13:00 UTC issue. On a fresh start this also works if the Air Oceanic server captured the active issue before the Bureau rolled forward. If the server missed that issue and the other feeds only have the next one, the scope shows its UTC start time.
 
 The details window shows the PC’s UTC clock and the time of the last completed check. **Refresh now** checks the sources even while the profile map is loading. If the next bulletin arrives before its validity starts and there is no current bulletin for that area, the row reads **UPCOMING**. Select it to read the forecast and its start time. When it becomes valid, the pressure appears automatically. Moved split lines are replaced and merged areas lose their old lines. Cached pressures expire at the Bureau’s published time. The cache is under `%LOCALAPPDATA%\vatSys\AreaQNH`.
 
@@ -73,6 +78,7 @@ To install your own build, use `Source\bin\Release\net472\AreaQNH.dll` in the **
 ## References
 
 - [Bureau of Meteorology Area QNH forecast](https://www.bom.gov.au/aviation/forecasts/area-qnh/)
+- [Bureau of Meteorology national Area QNH XML](https://www.bom.gov.au/fwo/aviation/IDY40000.xml)
 - [Bureau of Meteorology guide to Area QNH and subdivisions](https://www.bom.gov.au/aviation/data/education/area-qnh.pdf)
 - [Area QNH chart used by the Australia profile](https://areaqnh.actuallyleviticus.xyz/static.html)
 - [VATPAC Australia profile QNH map](https://github.com/vatSys/australia-dataset/blob/master/Maps/QNH_Area.xml)

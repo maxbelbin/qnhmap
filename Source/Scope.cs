@@ -120,7 +120,8 @@ namespace AreaQNH
             foreach (var a in visible)
             {
                 var p = screen(a.Zone.Anchor);
-                string value = a.Forecast != null && a.Forecast.Current(now) ? a.Drawing.Caption : "NO DATA";
+                bool showCaption = (a.Forecast != null && a.Forecast.Current(now)) || now < a.UpcomingFrom;
+                string value = showCaption ? a.Drawing.Caption : "NO DATA";
                 float width = w * value.Length;
                 var box = new RectangleF(p.X-width/2,p.Y+1,width,h);
                 if (!clip.Intersects(box)) continue;

@@ -142,13 +142,12 @@ namespace AreaQNH
             {
                 displayed = current;
                 displayedRows = rows;
-                nextChange = rows.SelectMany(f => new[] { f.EffectiveFrom, f.End })
-                    .Where(t => t > now).DefaultIfEmpty(DateTime.MaxValue).Min();
+                nextChange = Bulletin.NextTransition(rows,now,DateTime.MaxValue);
                 UpdateGrid(current,rows,now);
             }
             lastTick = now;
             coverage.Text = coverageText + "   |   PC UTC " + now.ToString("HH:mm:ss",CultureInfo.InvariantCulture);
-            string status = sourceStatus() + Environment.NewLine + mapStatus() + ". Automatic checks every 30 minutes.";
+            string status = sourceStatus() + Environment.NewLine + mapStatus() + ". Checks every 30 minutes, or 5 minutes with missing QNHs.";
             if (source.Text != status) source.Text = status;
             bool busy = checking();
             refresh.Enabled = !busy;
@@ -157,7 +156,7 @@ namespace AreaQNH
 
         private void UpdateGrid(Scene current, Forecast[] rows, DateTime now)
         {
-            var selected = Bulletin.ForDetails(rows,now);
+            var selected = Bulletin.CurrentOrUpcoming(rows,now);
             var mapped = current.Areas.ToLookup(a => a.Zone.Number);
             var areas = (current.Areas.Length == 0 ? selected.Keys.AsEnumerable() : mapped.Select(g => g.Key))
                 .OrderBy(n => n).ToArray();
