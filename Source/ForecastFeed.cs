@@ -7,6 +7,8 @@ using System.Runtime.Serialization;
 using System.Runtime.Serialization.Json;
 using System.Text;
 using System.Text.RegularExpressions;
+using System.Xml;
+using System.Xml.Linq;
 
 namespace AreaQNH
 {
@@ -63,38 +65,90 @@ namespace AreaQNH
             return rows;
         }
 
+        // National Area QNH product. Each aviation area carries its own UTC forecast periods.
+        internal const string NationalUrl = "https://www.bom.gov.au/fwo/aviation/IDY40000.xml";
+
+        internal static List<Forecast> FromNationalProduct(string xml)
+        {
+            XElement root;
+            using (var input = new StringReader(xml))
+            using (var reader = XmlReader.Create(input,new XmlReaderSettings {
+                DtdProcessing = DtdProcessing.Prohibit, XmlResolver = null, MaxCharactersInDocument = 1024*1024 }))
+                root = XElement.Load(reader);
+            var header = root.Element("amoc");
+            DateTime issued;
+            if ((string)header?.Element("identifier") != "IDY40000" ||
+                !UtcStamp((string)header.Element("issue-time-utc"),out issued))
+                throw new FormatException("Missing issue time or incorrect national Area QNH product.");
+
+            var rows = new List<Forecast>();
+            foreach (var area in root.Elements("forecast").Elements("area").Where(a => (string)a.Attribute("type") == "aviation-area"))
+            {
+                var label = Regex.Match((string)area.Attribute("description") ?? "",@"^AREA\s+(\d+)$",RegexOptions.IgnoreCase);
+                int number;
+                if (!Bulletin.TryAreaNumber(label.Groups[1].Value,out number)) continue;
+                foreach (var period in area.Elements("forecast-period"))
+                {
+                    DateTime start,end;
+                    if (!UtcStamp((string)period.Attribute("start-time-utc"),out start) ||
+                        !UtcStamp((string)period.Attribute("end-time-utc"),out end) || !Bulletin.ValidWindow(start,end,issued)) continue;
+                    var parts = period.Elements("text").Where(t => (string)t.Attribute("type") == "area_qnh")
+                        .DescendantNodes().OfType<XText>().Select(t => t.Value);
+                    var body = Regex.Replace(string.Join(" ",parts),@"\s+"," ").Trim();
+                    if (body.Length > 0) rows.Add(new Forecast { Area=number, Start=start, End=end, Issued=issued,
+                        Text=body.ToUpperInvariant() });
+                }
+            }
+            if (rows.Count == 0) throw new FormatException("No dated area pressures in the national product.");
+            return rows;
+        }
+
+        private static bool UtcStamp(string text, out DateTime time)
+        {
+            return DateTime.TryParseExact(text,"yyyy-MM-dd'T'HH:mm:ss.FFFFFFF'Z'",CultureInfo.InvariantCulture,
+                DateTimeStyles.AssumeUniversal | DateTimeStyles.AdjustToUniversal,out time);
+        }
+
         internal static FeedResult Fetch(Func<DateTime> utcNow, int[] expected, Func<string,string> download,
-            Action<List<Forecast>> publishPartial = null)
+            Action<List<Forecast>> publish = null)
         {
             var result = new FeedResult();
-            Read(result,"Bureau",Bulletin.Url,Bulletin.Parse,download);
-            var current = Bulletin.Active(result.Rows,utcNow());
-            if (expected.Length == 0 || current.Count == 0 || expected.Any(n => !current.ContainsKey(n)))
-            {
-                if (current.Count > 0 && publishPartial != null) publishPartial(result.Rows);
-                var other = new FeedResult();
-                Read(other,"Australia profile chart",ProfileUrl,FromChart,download);
-                // Keep the originating Bureau row last to break ties on identical issue time.
-                result.Rows.InsertRange(0,other.Rows);
-                result.Status.AddRange(other.Status);
-            }
+            Read(result,"Bureau",Bulletin.Url,Bulletin.Parse,download,publish);
+            if (HasCoverage(result.Rows,expected,utcNow())) return result;
+
+            Read(result,"Bureau national XML",NationalUrl,FromNationalProduct,download,publish);
+            if (HasCoverage(result.Rows,expected,utcNow())) return result;
+
+            Read(result,"Australia profile chart",ProfileUrl,FromChart,download,publish);
             return result;
         }
 
+        private static bool HasCoverage(List<Forecast> rows, int[] expected, DateTime now)
+        {
+            var active = Bulletin.Active(rows,now);
+            return expected.Length > 0 && expected.All(active.ContainsKey);
+        }
+
         private static void Read(FeedResult result, string name, string url, Func<string,List<Forecast>> decode,
-            Func<string,string> download)
+            Func<string,string> download, Action<List<Forecast>> publish)
         {
             try
             {
                 var rows = decode(download(url));
-                result.Rows.AddRange(rows);
+                // Keep the preferred source last when two rows have identical timestamps.
+                result.Rows.InsertRange(0,rows);
                 var first = rows.OrderBy(r => r.Start).First();
                 var last = rows.Max(r=>r.End);
                 result.Status.Add(string.Format(CultureInfo.InvariantCulture,
                     "{0} supplied forecasts for {1} areas. Valid {2:dd MMM HH:mm}Z to {3:dd MMM HH:mm}Z.",
                     name,rows.Select(r => r.Area).Distinct().Count(),first.Start,last));
             }
-            catch (Exception e) { result.Status.Add(name + ": " + e.GetBaseException().Message); }
+            catch (Exception e)
+            {
+                result.Status.Add(name + ": " + e.GetBaseException().Message);
+                return;
+            }
+            publish?.Invoke(result.Rows);
         }
 
     }

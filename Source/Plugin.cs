@@ -15,8 +15,8 @@ using vatsys.Plugin;
 using Map = vatsys.DisplayMaps.Map;
 
 [assembly: AssemblyTitle("Area QNH for vatSys")]
-[assembly: AssemblyVersion("0.1.4.0")]
-[assembly: AssemblyFileVersion("0.1.4.0")]
+[assembly: AssemblyVersion("0.1.5.0")]
+[assembly: AssemblyFileVersion("0.1.5.0")]
 [assembly: System.Runtime.CompilerServices.InternalsVisibleTo("AreaQNH.Checks")]
 
 namespace AreaQNH
@@ -25,6 +25,7 @@ namespace AreaQNH
     {
         internal Zone Zone;
         internal Forecast Forecast;
+        internal DateTime? UpcomingFrom;
         internal AreaDrawing Drawing;
     }
 
@@ -44,7 +45,6 @@ namespace AreaQNH
         private volatile Forecast[] forecasts = new Forecast[0];
         internal static readonly TimeSpan PollInterval = TimeSpan.FromMinutes(30);
         private DateTime nextFetch;
-        private bool cacheRead;
         private volatile string sourceStatus = "Waiting for the Bureau forecast.";
         private string renderStatus = "";
         private volatile string mapStatus = "Waiting for the Australia profile.";
@@ -102,19 +102,23 @@ namespace AreaQNH
         {
             while (!stopping)
             {
+                var now = DateTime.UtcNow;
                 try
                 {
                     var map = DisplayMaps.Loaded ? DisplayMaps.Maps.FirstOrDefault(m =>
                         string.Equals(m.Name,"QNH_AREA",StringComparison.OrdinalIgnoreCase)) : null;
-                    if (map != null)
-                    {
-                        try { Publish(map,DateTime.UtcNow); }
-                        finally { StartCheck(false); }
-                    }
+                    if (map != null) Publish(map,now);
                     else mapStatus = "Waiting for the profile's QNH_AREA map";
                 }
                 catch (Exception e) { mapStatus = "Map update failed: " + e.GetBaseException().Message; }
-                lock (wake) { if (!stopping) Monitor.Wait(wake,2000); }
+                StartCheck(false);
+                lock (wake)
+                {
+                    var redrawAt = Bulletin.NextTransition(forecasts,now,now.AddSeconds(2));
+                    var delay = redrawAt - DateTime.UtcNow;
+                    if (!stopping && delay > TimeSpan.Zero)
+                        Monitor.Wait(wake,(int)Math.Min(2000,Math.Ceiling(delay.TotalMilliseconds)));
+                }
             }
         }
 
@@ -128,44 +132,42 @@ namespace AreaQNH
         {
             try
             {
-                if (!cacheRead)
-                {
-                    cacheRead = true;
-                    try { SetForecasts(ReadCache(DateTime.UtcNow)); }
-                    catch (Exception e) { sourceStatus = "Cache unavailable: " + e.Message; }
-                }
+                var now = DateTime.UtcNow;
+                try { SetForecasts(Bulletin.Merge(ReadCache(now),forecasts,now)); }
+                catch (Exception e) { sourceStatus = "Cache unavailable: " + e.Message; }
                 int[] expected = Current.Areas.Select(a => a.Zone.Number).ToArray();
+                string cacheStatus = "";
                 var result = ForecastFeed.Fetch(() => DateTime.UtcNow,expected,
                     url => SystemForecastClient.Download(url,stage => {
                         sourceStatus = "Contacting " + stage + " at " + CheckUtc(DateTime.UtcNow) + ".";
-                    }),
-                    partial => SetForecasts(Bulletin.Merge(forecasts,partial,DateTime.UtcNow)));
-                var finished = DateTime.UtcNow;
-                var merged = Bulletin.Merge(forecasts,result.Rows,finished);
-                SetForecasts(merged);
-                sourceStatus = "Checked " + CheckUtc(finished) + ". " + string.Join("  ",result.Status);
-                if (result.Rows.Count > 0)
-                {
-                    try { SetForecasts(SaveCache(merged,finished)); }
-                    catch (Exception e) { sourceStatus += " Cache: " + e.Message; }
-                }
+                    }),rows => {
+                        var received = DateTime.UtcNow;
+                        var merged = Bulletin.Merge(forecasts,rows,received);
+                        SetForecasts(merged);
+                        // A restart during a slower fallback must retain both published periods.
+                        try { SetForecasts(SaveCache(merged,received)); cacheStatus = ""; }
+                        catch (Exception e) { cacheStatus = " Cache: " + e.Message; }
+                    });
+                sourceStatus = "Checked " + CheckUtc(DateTime.UtcNow) + ". " + string.Join("  ",result.Status) + cacheStatus;
             }
             catch (Exception e) { sourceStatus = "Forecast check failed: " + e.GetBaseException().Message; }
             finally
             {
                 lock (wake)
                 {
-                    nextFetch = NextCheck(forecasts,DateTime.UtcNow);
+                    nextFetch = NextCheck(forecasts,DateTime.UtcNow,Current.Areas.Select(a => a.Zone.Number));
                     checking = false;
                     Monitor.Pulse(wake);
                 }
             }
         }
 
-        internal static DateTime NextCheck(IEnumerable<Forecast> rows, DateTime now)
+        internal static DateTime NextCheck(IEnumerable<Forecast> rows, DateTime now, IEnumerable<int> expected = null)
         {
             var next = now.Add(PollInterval);
             var active = Bulletin.Active(rows,now);
+            if (active.Count == 0 || (expected ?? rows.Select(f => f.Area)).Any(n => !active.ContainsKey(n)))
+                next = now.AddMinutes(5);
             foreach (var end in active.Values.Select(f => f.End).Distinct())
             {
                 if (end >= next) continue;
@@ -179,7 +181,7 @@ namespace AreaQNH
         {
             if (stopping) return;
             var previous = Current;
-            var scene = BuildScene(map,previous,Bulletin.Active(forecasts,now),Resolve);
+            var scene = BuildScene(map,previous,Bulletin.CurrentOrUpcoming(forecasts,now),now,Resolve);
             mapStatus = scene.Areas.Length + " mapped areas";
             if (ReferenceEquals(scene,previous)) return;
             Current = scene;
@@ -188,7 +190,7 @@ namespace AreaQNH
 
         // Build the complete replacement before publishing it to any scope. No segment
         // from an older issue survives a moved split, a merged area or expiry.
-        internal static Scene BuildScene(Map map, Scene previous, Dictionary<int,Forecast> active,
+        internal static Scene BuildScene(Map map, Scene previous, Dictionary<int,Forecast> selected, DateTime now,
             Func<string,Coordinate,Point?> resolve)
         {
             bool newMap = !ReferenceEquals(map,previous.Map);
@@ -199,9 +201,15 @@ namespace AreaQNH
             {
                 var z = zones[i];
                 Forecast f;
-                active.TryGetValue(z.Number, out f);
+                selected.TryGetValue(z.Number,out f);
+                DateTime? upcoming = null;
+                if (f != null && !f.Current(now))
+                {
+                    if (f.EffectiveFrom > now) upcoming = f.EffectiveFrom;
+                    f = null;
+                }
                 var old = newMap ? null : previous.Areas[i];
-                if (old != null && (ReferenceEquals(f,old.Forecast) || SameForecast(f,old.Forecast)))
+                if (old != null && upcoming == old.UpcomingFrom && (ReferenceEquals(f,old.Forecast) || SameForecast(f,old.Forecast)))
                 {
                     next.Add(old);
                     continue;
@@ -211,14 +219,15 @@ namespace AreaQNH
                 AreaDrawing drawing;
                 try
                 {
-                    drawing = f == null ? new AreaDrawing { Caption = "NO DATA" } :
-                        Overlay.Make(z, f.Text, name => resolve(name,origin));
+                    if (f != null) drawing = Overlay.Make(z,f.Text,name => resolve(name,origin));
+                    else drawing = new AreaDrawing { Caption = upcoming.HasValue ?
+                        "NEXT " + upcoming.Value.ToString("HHmm'Z'",CultureInfo.InvariantCulture) : "NO DATA" };
                 }
                 catch (Exception e)
                 {
                     drawing = new AreaDrawing { Caption = "SEE TOOLS", Note = e.GetBaseException().Message };
                 }
-                next.Add(new ZoneView { Zone = z, Forecast = f, Drawing = drawing });
+                next.Add(new ZoneView { Zone = z, Forecast = f, UpcomingFrom = upcoming, Drawing = drawing });
             }
             return changed ? new Scene { Map = map, Areas = next.ToArray() } : previous;
         }

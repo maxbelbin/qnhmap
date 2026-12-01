@@ -1,7 +1,7 @@
-Area QNH Overlay v0.1.4 for vatSys
+Area QNH Overlay v0.1.5 for vatSys
 Windows installation
 
-1. Close vatSys. Download AreaQNH-v0.1.4.zip from the GitHub release.
+1. Close vatSys. Use the AreaQNH folder from this build. If installing from a packaged ZIP, follow steps 2 and 3. For a folder install, copy AreaQNH to your profile's Plugins folder and continue at step 4.
 2. Right-click the downloaded ZIP and open Properties > General. If Windows
    shows Unblock, tick it and click OK before extracting. This covers both
    DLLs.
@@ -19,9 +19,10 @@ Windows installation
 
 5. Start vatSys with the Australia profile. Enable QNH_AREA in the radar
    display's maps menu. Open Tools > Area QNH details to see the current
-   pressures, UTC validity and forecast source. The title should show v0.1.4.
+   pressures, UTC validity and forecast source. The title should show v0.1.5.
    Refresh now starts a check and updates the Checked time when it finishes.
-   UPCOMING means you can read the next bulletin before it takes effect.
+   NEXT 1000Z on the scope means only the next issue was available. The
+   plugin will display its pressure when it takes effect at 10:00 UTC.
 
 Already extracted the ZIP and the plugin won't load?
 

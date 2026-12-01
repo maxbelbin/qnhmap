@@ -115,8 +115,18 @@ namespace AreaQNH
                 .ToDictionary(g => g.Key, g => g.OrderBy(f => f.Issued).Last());
         }
 
-        // The scope uses Active. The details window can also show the next dated bulletin.
-        internal static Dictionary<int, Forecast> ForDetails(Forecast[] rows, DateTime now)
+        internal static DateTime NextTransition(IEnumerable<Forecast> rows, DateTime now, DateTime deadline)
+        {
+            foreach (var row in rows)
+            {
+                if (row.EffectiveFrom > now && row.EffectiveFrom < deadline) deadline = row.EffectiveFrom;
+                if (row.End > now && row.End < deadline) deadline = row.End;
+            }
+            return deadline;
+        }
+
+        // A queued issue only represents an area when no current issue covers it.
+        internal static Dictionary<int, Forecast> CurrentOrUpcoming(Forecast[] rows, DateTime now)
         {
             var selected = Active(rows,now);
             foreach (var f in rows.Where(f => f.EffectiveFrom > now && f.End > f.EffectiveFrom)
