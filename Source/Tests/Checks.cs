@@ -45,8 +45,49 @@ internal static class Checks
             "Fractional and offset timestamps in an existing cache read back as UTC");
     }
 
+    private static void CheckRefreshWindow()
+    {
+        var rows = new Forecast[0];
+        var scene = new Scene();
+        int clicks = 0;
+        using (var window = new DetailsWindow(() => scene,() => rows,() => "Checked",() => false,() => "Loading map",() => {
+            clicks++;
+            var start = DateTime.UtcNow.AddSeconds(3);
+            rows = new[] { new Forecast { Area=43,Start=start,Issued=start.AddMinutes(-20),End=start.AddHours(3),Text="1014" } };
+        }))
+        {
+            window.Show();
+            System.Windows.Forms.Application.DoEvents();
+            var panel = window.Controls.OfType<System.Windows.Forms.TableLayoutPanel>().Single();
+            var button = panel.Controls.OfType<GenericButton>().Single();
+            var grid = panel.Controls.OfType<System.Windows.Forms.DataGridView>().Single();
+            var bulletin = panel.Controls.OfType<TextField>().Single(c => c.AccessibleName=="Selected area bulletin");
+            button.PerformClick();
+            Check(clicks==1 && grid.Rows.Count==1 && (string)grid.Rows[0].Cells[1].Value=="UPCOMING",
+                "Refresh button displays a received future row without a profile map");
+            grid.CurrentCell = grid.Rows[0].Cells[0];
+            Check(bulletin.Text.Contains("Upcoming from") && bulletin.Text.Contains("1014"),
+                "The upcoming row exposes its dated bulletin");
+            var wait = System.Diagnostics.Stopwatch.StartNew();
+            while ((string)grid.Rows[0].Cells[1].Value=="UPCOMING" && wait.Elapsed.TotalSeconds<8)
+            {
+                System.Windows.Forms.Application.DoEvents();
+                System.Threading.Thread.Sleep(25);
+            }
+            Check(clicks==1 && (string)grid.Rows[0].Cells[1].Value=="1014" && bulletin.Text.Contains("Issued"),
+                "The displayed bulletin becomes current without another click or a map redraw");
+        }
+    }
+
+    [STAThread]
     private static void Main(string[] args)
     {
+        if (args.Length == 1 && args[0] == "--windows-ui")
+        {
+            CheckRefreshWindow();
+            Console.WriteLine(count+" Windows UI checks passed.");
+            return;
+        }
         if (args.Length == 1 && args[0] == "--wait")
         {
             System.Threading.Thread.Sleep(12000);
@@ -88,6 +129,22 @@ internal static class Checks
         var bothExpired = ForecastFeed.Fetch(() => f.End,new[]{45},url=>url==Bulletin.Url ?
             Regional(validity,"2130 UTC 31 October 2026","1015") : chart);
         Check(Bulletin.Active(bothExpired.Rows,f.End).Count==0,"An expired fallback never becomes current");
+        var coldStart = new DateTime(2026,12,1,0,57,0,DateTimeKind.Utc);
+        const string decemberWindow = "0100 UTC - 0400 UTC 1 December 2026";
+        const string decemberIssue = "0041 UTC 1 December 2026";
+        var december = Bulletin.Parse(Regional(decemberWindow,decemberIssue,"1012")).Single();
+        var downloaded = new[] { december };
+        Check(Bulletin.Active(downloaded,coldStart).Count==0 && Bulletin.ForDetails(downloaded,coldStart)[45]==december,
+            "An early bulletin remains readable in details before the scope may use it");
+        Check(Bulletin.ForDetails(downloaded,december.Start)[45].Current(december.Start) &&
+            Bulletin.Active(downloaded,december.Start)[45]==december,"The stored bulletin activates at 01:00 UTC");
+        Check(Bulletin.ForDetails(downloaded,december.End).Count==0,"The details table removes expired bulletins");
+        var noMap = ForecastFeed.Fetch(() => december.Start,new int[0],url => url==Bulletin.Url ?
+            Regional(decemberWindow,decemberIssue,"1012") : chart);
+        Check(noMap.Status.Count==2 && Bulletin.Active(noMap.Rows,december.Start)[45].Text=="1012",
+            "A refresh before map initialisation can obtain current pressures");
+        Check(Bulletin.ForDetails(new[] { f,upcoming },utc)[45]==f,
+            "A current forecast takes priority over an upcoming bulletin in details");
         var bothFail = ForecastFeed.Fetch(() => utc,new[]{45},url=>"<html>no service</html>");
         Check(bothFail.Rows.Count==0 && bothFail.Status.Count==2,"Both errors available to controller");
         var merged = Bulletin.Merge(new[]{amend},new[]{f,upcoming},utc);

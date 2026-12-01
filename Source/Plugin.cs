@@ -15,8 +15,8 @@ using vatsys.Plugin;
 using Map = vatsys.DisplayMaps.Map;
 
 [assembly: AssemblyTitle("Area QNH for vatSys")]
-[assembly: AssemblyVersion("0.1.3.0")]
-[assembly: AssemblyFileVersion("0.1.3.0")]
+[assembly: AssemblyVersion("0.1.4.0")]
+[assembly: AssemblyFileVersion("0.1.4.0")]
 [assembly: System.Runtime.CompilerServices.InternalsVisibleTo("AreaQNH.Checks")]
 
 namespace AreaQNH
@@ -41,10 +41,9 @@ namespace AreaQNH
         private readonly object wake = new object();
         private volatile bool stopping;
         private volatile bool checking;
-        private List<Forecast> forecasts = new List<Forecast>();
+        private volatile Forecast[] forecasts = new Forecast[0];
         internal static readonly TimeSpan PollInterval = TimeSpan.FromMinutes(30);
         private DateTime nextFetch;
-        private bool refreshRequested;
         private bool cacheRead;
         private volatile string sourceStatus = "Waiting for the Bureau forecast.";
         private string renderStatus = "";
@@ -68,7 +67,7 @@ namespace AreaQNH
             Application.ApplicationExit += (s,e) => {
                 lock (wake) { stopping = true; Monitor.Pulse(wake); }
             };
-            new Thread(Run) { IsBackground = true, Name = "Area QNH forecasts" }.Start();
+            new Thread(RunMap) { IsBackground = true, Name = "Area QNH map" }.Start();
         }
 
         private void AddDetailsMenu(CustomToolStripMenuItemWindowType window)
@@ -81,77 +80,85 @@ namespace AreaQNH
         public void OnFDRUpdate(FDP2.FDR updated) { }
         public void OnRadarTrackUpdate(RDP.RadarTrack updated) { }
 
-        private void RequestRefresh()
+        private void StartCheck(bool manual)
         {
             lock (wake)
             {
-                if (checking || stopping) return;
-                refreshRequested = true;
-                Monitor.Pulse(wake);
+                if (stopping || checking || (!manual && DateTime.UtcNow < nextFetch)) return;
+                checking = true;
+                sourceStatus = "Checking forecasts at " + CheckUtc(DateTime.UtcNow) + ".";
+                try { new Thread(Fetch) { IsBackground = true, Name = "Area QNH forecasts" }.Start(); }
+                catch (Exception e)
+                {
+                    checking = false;
+                    nextFetch = DateTime.UtcNow.AddMinutes(1);
+                    sourceStatus = "Could not start the forecast check: " + e.GetBaseException().Message;
+                }
             }
         }
 
-        // Network I/O, publishing and expiry share one dedicated worker. Completion
-        // never waits for another thread-pool task or another host timer callback.
-        private void Run()
+        // Map changes and validity transitions continue while the download worker is busy.
+        private void RunMap()
         {
             while (!stopping)
             {
-                bool manual;
-                lock (wake) { manual = refreshRequested; refreshRequested = false; }
-                try { Update(manual); }
+                try
+                {
+                    var map = DisplayMaps.Loaded ? DisplayMaps.Maps.FirstOrDefault(m =>
+                        string.Equals(m.Name,"QNH_AREA",StringComparison.OrdinalIgnoreCase)) : null;
+                    if (map != null)
+                    {
+                        try { Publish(map,DateTime.UtcNow); }
+                        finally { StartCheck(false); }
+                    }
+                    else mapStatus = "Waiting for the profile's QNH_AREA map";
+                }
                 catch (Exception e) { mapStatus = "Map update failed: " + e.GetBaseException().Message; }
-                lock (wake) { if (!stopping && !refreshRequested) Monitor.Wait(wake,2000); }
+                lock (wake) { if (!stopping) Monitor.Wait(wake,2000); }
             }
         }
 
-        private void Update(bool manual)
+        private void SetForecasts(IEnumerable<Forecast> rows)
         {
-            if (!DisplayMaps.Loaded) return;
-            var map = DisplayMaps.Maps.FirstOrDefault(m => string.Equals(m.Name,"QNH_AREA",
-                StringComparison.OrdinalIgnoreCase));
-            if (map == null) { mapStatus = "The loaded profile has no QNH_AREA map."; return; }
-            var now = DateTime.UtcNow;
-            if (!cacheRead)
-            {
-                cacheRead = true;
-                try { forecasts = ReadCache(now); }
-                catch (Exception e) { sourceStatus = "Cache unavailable: " + e.Message; }
-            }
-            Publish(map,now);
-            if (!manual && now < nextFetch) return;
+            forecasts = rows.ToArray();
+            lock (wake) { Monitor.Pulse(wake); }
+        }
 
-            int[] expected = Current.Areas.Select(a => a.Zone.Number).ToArray();
-            checking = true;
+        private void Fetch()
+        {
             try
             {
+                if (!cacheRead)
+                {
+                    cacheRead = true;
+                    try { SetForecasts(ReadCache(DateTime.UtcNow)); }
+                    catch (Exception e) { sourceStatus = "Cache unavailable: " + e.Message; }
+                }
+                int[] expected = Current.Areas.Select(a => a.Zone.Number).ToArray();
                 var result = ForecastFeed.Fetch(() => DateTime.UtcNow,expected,
                     url => SystemForecastClient.Download(url,stage => {
-                        sourceStatus = "Contacting " + stage + " at " + Utc(DateTime.UtcNow) + ".";
+                        sourceStatus = "Contacting " + stage + " at " + CheckUtc(DateTime.UtcNow) + ".";
                     }),
-                    partial => {
-                        var received = DateTime.UtcNow;
-                        forecasts = Bulletin.Merge(forecasts,partial,received);
-                        Publish(map,received);
-                    });
+                    partial => SetForecasts(Bulletin.Merge(forecasts,partial,DateTime.UtcNow)));
                 var finished = DateTime.UtcNow;
-                forecasts = Bulletin.Merge(forecasts,result.Rows,finished);
-                Publish(map,finished);
-                sourceStatus = "Checked " + Utc(finished) + ". " + string.Join("  ",result.Status);
-                var upcoming = forecasts.Where(f => f.Start > finished).OrderBy(f => f.Start).FirstOrDefault();
-                if (upcoming != null && !forecasts.Any(f => f.Current(finished)))
-                    sourceStatus = "Next bulletin starts " + Utc(upcoming.Start) + ". " + sourceStatus;
+                var merged = Bulletin.Merge(forecasts,result.Rows,finished);
+                SetForecasts(merged);
+                sourceStatus = "Checked " + CheckUtc(finished) + ". " + string.Join("  ",result.Status);
                 if (result.Rows.Count > 0)
                 {
-                    try { forecasts = SaveCache(forecasts,finished); }
+                    try { SetForecasts(SaveCache(merged,finished)); }
                     catch (Exception e) { sourceStatus += " Cache: " + e.Message; }
                 }
             }
             catch (Exception e) { sourceStatus = "Forecast check failed: " + e.GetBaseException().Message; }
             finally
             {
-                nextFetch = NextCheck(forecasts,DateTime.UtcNow);
-                checking = false;
+                lock (wake)
+                {
+                    nextFetch = NextCheck(forecasts,DateTime.UtcNow);
+                    checking = false;
+                    Monitor.Pulse(wake);
+                }
             }
         }
 
@@ -216,7 +223,7 @@ namespace AreaQNH
             return changed ? new Scene { Map = map, Areas = next.ToArray() } : previous;
         }
 
-        private static bool SameForecast(Forecast a, Forecast b)
+        internal static bool SameForecast(Forecast a, Forecast b)
         {
             return a != null && b != null && a.Start == b.Start && a.End == b.End &&
                 a.Issued == b.Issued && a.Text == b.Text;
@@ -248,6 +255,11 @@ namespace AreaQNH
         internal static string Utc(DateTime t)
         {
             return t.ToString("dd MMM HH:mm'Z'",CultureInfo.InvariantCulture);
+        }
+
+        private static string CheckUtc(DateTime t)
+        {
+            return t.ToString("dd MMM HH:mm:ss'Z'",CultureInfo.InvariantCulture);
         }
 
         private static List<Forecast> ReadCache(DateTime now)
@@ -320,9 +332,9 @@ namespace AreaQNH
         private void ShowDetails()
         {
             if (details != null && !details.IsDisposed) { details.Activate(); return; }
-            details = new DetailsWindow(() => Current, () => sourceStatus, () => checking,
+            details = new DetailsWindow(() => Current, () => forecasts, () => sourceStatus, () => checking,
                 () => string.Join("  ",new[] { mapStatus,renderStatus,Scope.LastError }
-                    .Where(x => !string.IsNullOrEmpty(x))),RequestRefresh);
+                    .Where(x => !string.IsNullOrEmpty(x))),() => StartCheck(true));
             details.FormClosed += (s,e) => details = null;
             details.Show();
         }

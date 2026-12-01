@@ -13,9 +13,11 @@ namespace AreaQNH
         internal DateTime Start, End, Issued;
         internal string Text;
 
+        internal DateTime EffectiveFrom { get { return Start > Issued ? Start : Issued; } }
+
         internal bool Current(DateTime utc)
         {
-            return Issued <= utc && Start <= utc && utc < End;
+            return EffectiveFrom <= utc && utc < End;
         }
     }
 
@@ -111,6 +113,16 @@ namespace AreaQNH
         {
             return forecasts.Where(f => f.Current(now)).GroupBy(f => f.Area)
                 .ToDictionary(g => g.Key, g => g.OrderBy(f => f.Issued).Last());
+        }
+
+        // The scope uses Active. The details window can also show the next dated bulletin.
+        internal static Dictionary<int, Forecast> ForDetails(Forecast[] rows, DateTime now)
+        {
+            var selected = Active(rows,now);
+            foreach (var f in rows.Where(f => f.EffectiveFrom > now && f.End > f.EffectiveFrom)
+                .OrderBy(f => f.EffectiveFrom).ThenByDescending(f => f.Issued))
+                if (!selected.ContainsKey(f.Area)) selected.Add(f.Area,f);
+            return selected;
         }
     }
 }

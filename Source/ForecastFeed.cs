@@ -67,13 +67,13 @@ namespace AreaQNH
             Action<List<Forecast>> publishPartial = null)
         {
             var result = new FeedResult();
-            Read(result,"Bureau",Bulletin.Url,Bulletin.Parse,download,utcNow);
+            Read(result,"Bureau",Bulletin.Url,Bulletin.Parse,download);
             var current = Bulletin.Active(result.Rows,utcNow());
-            if (current.Count == 0 || expected.Any(n => !current.ContainsKey(n)))
+            if (expected.Length == 0 || current.Count == 0 || expected.Any(n => !current.ContainsKey(n)))
             {
                 if (current.Count > 0 && publishPartial != null) publishPartial(result.Rows);
                 var other = new FeedResult();
-                Read(other,"Australia profile chart",ProfileUrl,FromChart,download,utcNow);
+                Read(other,"Australia profile chart",ProfileUrl,FromChart,download);
                 // Keep the originating Bureau row last to break ties on identical issue time.
                 result.Rows.InsertRange(0,other.Rows);
                 result.Status.AddRange(other.Status);
@@ -82,7 +82,7 @@ namespace AreaQNH
         }
 
         private static void Read(FeedResult result, string name, string url, Func<string,List<Forecast>> decode,
-            Func<string,string> download, Func<DateTime> utcNow)
+            Func<string,string> download)
         {
             try
             {
@@ -91,8 +91,8 @@ namespace AreaQNH
                 var first = rows.OrderBy(r => r.Start).First();
                 var last = rows.Max(r=>r.End);
                 result.Status.Add(string.Format(CultureInfo.InvariantCulture,
-                    "{0} returned {1} current areas. Valid {2:dd MMM HH:mm}Z to {3:dd MMM HH:mm}Z.",
-                    name,Bulletin.Active(rows,utcNow()).Count,first.Start,last));
+                    "{0} supplied forecasts for {1} areas. Valid {2:dd MMM HH:mm}Z to {3:dd MMM HH:mm}Z.",
+                    name,rows.Select(r => r.Area).Distinct().Count(),first.Start,last));
             }
             catch (Exception e) { result.Status.Add(name + ": " + e.GetBaseException().Message); }
         }

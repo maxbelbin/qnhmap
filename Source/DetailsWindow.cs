@@ -16,15 +16,19 @@ namespace AreaQNH
         private readonly GenericButton refresh = new GenericButton();
         private readonly Timer clock = new Timer();
         private readonly Func<Scene> scene;
+        private readonly Func<Forecast[]> forecasts;
         private readonly Func<string> sourceStatus, mapStatus;
         private readonly Func<bool> checking;
         private Scene displayed;
-        private DateTime earliestExpiry;
+        private Forecast[] displayedRows;
+        private DateTime nextChange, lastTick;
+        private string coverageText = "";
 
-        internal DetailsWindow(Func<Scene> scene, Func<string> sourceStatus, Func<bool> checking,
+        internal DetailsWindow(Func<Scene> scene, Func<Forecast[]> forecasts, Func<string> sourceStatus, Func<bool> checking,
             Func<string> mapStatus, Action requestRefresh)
         {
             this.scene = scene;
+            this.forecasts = forecasts;
             this.sourceStatus = sourceStatus;
             this.mapStatus = mapStatus;
             this.checking = checking;
@@ -61,7 +65,7 @@ namespace AreaQNH
             refresh.Text = "Refresh now";
             refresh.AutoSize = true;
             refresh.MinimumSize = new Size(108,28);
-            refresh.Click += (s,e) => requestRefresh();
+            refresh.Click += (s,e) => { requestRefresh(); UpdateView(); };
             panel.Controls.Add(refresh,1,0);
 
             ConfigureField(source);
@@ -132,29 +136,53 @@ namespace AreaQNH
         {
             var now = DateTime.UtcNow;
             var current = scene();
-            int count = current.Areas.Count(a => a.Forecast != null && a.Forecast.Current(now));
-            coverage.Text = count + " / " + current.Areas.Length + " areas current";
+            var rows = forecasts();
+            if (!ReferenceEquals(current,displayed) || !ReferenceEquals(rows,displayedRows) ||
+                now >= nextChange || now < lastTick)
+            {
+                displayed = current;
+                displayedRows = rows;
+                nextChange = rows.SelectMany(f => new[] { f.EffectiveFrom, f.End })
+                    .Where(t => t > now).DefaultIfEmpty(DateTime.MaxValue).Min();
+                UpdateGrid(current,rows,now);
+            }
+            lastTick = now;
+            coverage.Text = coverageText + "   |   PC UTC " + now.ToString("HH:mm:ss",CultureInfo.InvariantCulture);
             string status = sourceStatus() + Environment.NewLine + mapStatus() + ". Automatic checks every 30 minutes.";
             if (source.Text != status) source.Text = status;
-            refresh.Enabled = !checking();
+            bool busy = checking();
+            refresh.Enabled = !busy;
+            refresh.Text = busy ? "Checking..." : "Refresh now";
+        }
 
-            if (ReferenceEquals(current,displayed) && now < earliestExpiry) return;
-            displayed = current;
-            earliestExpiry = current.Areas.Where(a => a.Forecast != null && a.Forecast.Current(now))
-                .Select(a => a.Forecast.End).DefaultIfEmpty(DateTime.MaxValue).Min();
-            var areas = current.Areas.OrderBy(a => a.Zone.Number).ToArray();
+        private void UpdateGrid(Scene current, Forecast[] rows, DateTime now)
+        {
+            var selected = Bulletin.ForDetails(rows,now);
+            var mapped = current.Areas.ToLookup(a => a.Zone.Number);
+            var areas = (current.Areas.Length == 0 ? selected.Keys.AsEnumerable() : mapped.Select(g => g.Key))
+                .OrderBy(n => n).ToArray();
+            int currentCount = 0;
             // Keep the same row objects across bulletins to preserve focus and scroll.
             while (grid.Rows.Count > areas.Length) grid.Rows.RemoveAt(grid.Rows.Count-1);
             for (int i = 0; i < areas.Length; i++)
             {
-                var a = areas[i];
-                bool valid = a.Forecast != null && a.Forecast.Current(now);
+                int number = areas[i];
+                Forecast f;
+                selected.TryGetValue(number,out f);
+                var view = mapped[number].FirstOrDefault();
+                string value = "NO DATA";
+                if (f != null && f.Current(now))
+                {
+                    currentCount++;
+                    value = view != null && AreaQnhPlugin.SameForecast(view.Forecast,f) ? Summary(view) : f.Text;
+                }
+                else if (f != null) value = "UPCOMING";
                 if (i == grid.Rows.Count) grid.Rows.Add();
                 var row = grid.Rows[i];
-                row.Tag = a;
-                row.SetValues(a.Zone.Number,valid ? Summary(a) : "NO DATA",
-                    valid ? ShortUtc(a.Forecast.Start) : "",valid ? ShortUtc(a.Forecast.End) : "");
+                row.Tag = f;
+                row.SetValues(number,value,f == null ? "" : ShortUtc(f.Start),f == null ? "" : ShortUtc(f.End));
             }
+            coverageText = currentCount + " / " + areas.Length + " areas current";
             UpdateBulletin(now);
         }
 
@@ -175,16 +203,23 @@ namespace AreaQNH
 
         private void UpdateBulletin(DateTime now)
         {
-            var area = grid.CurrentRow == null ? null : grid.CurrentRow.Tag as ZoneView;
+            var row = grid.CurrentRow;
             string text = "";
-            if (area != null)
+            if (row != null && row.Cells[0].Value is int)
             {
-                var f = area.Forecast;
-                string heading = "Area " + area.Zone.Number;
-                text = f == null || !f.Current(now) ? heading + "   No current forecast." :
-                    heading + "   Issued " + AreaQnhPlugin.Utc(f.Issued) + Environment.NewLine + f.Text;
-                if (f != null && f.Current(now) && area.Drawing.Note != null)
-                    text += Environment.NewLine + area.Drawing.Note;
+                int number = (int)row.Cells[0].Value;
+                var f = row.Tag as Forecast;
+                text = "Area " + number;
+                if (f == null || f.End <= now) text += "   No current forecast.";
+                else
+                {
+                    text += f.Current(now) ? "   Issued " + AreaQnhPlugin.Utc(f.Issued) :
+                        "   Upcoming from " + AreaQnhPlugin.Utc(f.EffectiveFrom);
+                    text += Environment.NewLine + f.Text;
+                    var view = displayed?.Areas.FirstOrDefault(a => a.Zone.Number == number);
+                    if (view != null && AreaQnhPlugin.SameForecast(view.Forecast,f) && view.Drawing.Note != null)
+                        text += Environment.NewLine + view.Drawing.Note;
+                }
             }
             if (bulletin.Text != text) bulletin.Text = text;
         }
