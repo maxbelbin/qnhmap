@@ -45,7 +45,7 @@ internal static class Checks
         var offset = new XElement(good);
         offset.SetAttributeValue("n",44);
         offset.SetAttributeValue("from","2026-11-01T08:00:00.0000000+10:00");
-        var cached = AreaQnhPlugin.ReadCacheRows(new XElement("forecasts",incomplete,good,badDate,blank,offset),now);
+        var cached = ForecastArchive.ReadRows(new XElement("forecasts",incomplete,good,badDate,blank,offset),now);
         Check(cached.Count == 2 && cached[0].Area == 45 && cached[0].Text == original.Text,
             "Damaged or empty cache rows leave other areas usable offline");
         Check(cached[1].Start == original.Start && cached[1].Start.Kind == DateTimeKind.Utc,
@@ -115,7 +115,7 @@ internal static class Checks
             if (url!=ForecastFeed.ProfileUrl) throw new System.Net.WebException("HTTP 403");
             return chart;
         });
-        Check(calls==3 && Bulletin.Active(fallback.Rows,utc)[45].Text==f.Text && fallback.Status[0].Contains("403"),
+        Check(calls==4 && Bulletin.Active(fallback.Rows,utc)[45].Text==f.Text && fallback.Status[0].Contains("403"),
             "Blocked Bureau request recovers through the profile service");
         calls=0;
         var primary = ForecastFeed.Fetch(() => utc,new[]{45},url => {
@@ -143,7 +143,7 @@ internal static class Checks
             return url == Bulletin.Url ? Regional("0100 UTC - 0400 UTC 1 November 2026","2310 UTC 31 October 2026","1018") : xml;
         });
         var bureauRows = bureauOnly.Rows.ToArray();
-        Check(requested.SequenceEqual(new[]{Bulletin.Url,ForecastFeed.NationalUrl}) &&
+        Check(requested.SequenceEqual(new[]{Bulletin.Url,ForecastFeed.HistoryUrl,ForecastFeed.NationalUrl}) &&
             Bulletin.CurrentOrUpcoming(bureauRows,utc)[45].Text == amend.Text &&
             Bulletin.Active(bureauRows,f.End.AddTicks(-1))[45].Text == amend.Text &&
             Bulletin.Active(bureauRows,f.End)[45].Text == "1018","Recover a current split from Bureau XML and switch at 01:00Z");
@@ -153,6 +153,20 @@ internal static class Checks
         try { ForecastFeed.FromNationalProduct(xml.Replace("IDY40000","IDY00000")); }
         catch (FormatException) { invalidXml = true; }
         Check(invalidXml,"An unrelated Bureau product cannot supply QNH");
+        var archive = new XElement("forecasts",new[]{f,amend,upcoming}.Select(row => new XElement("area",
+            new XAttribute("n",row.Area),new XAttribute("from",row.Start),new XAttribute("to",row.End),
+            new XAttribute("issue",row.Issued),row.Text))).ToString();
+        requested.Clear();
+        var fromArchive = ForecastFeed.Fetch(() => utc,new[]{45},url => {
+            requested.Add(url);
+            return url == Bulletin.Url ? Regional("0100 UTC - 0400 UTC 1 November 2026","2310 UTC 31 October 2026","1018") : archive;
+        });
+        var restored = fromArchive.Rows.ToArray();
+        Check(requested.SequenceEqual(new[]{Bulletin.Url,ForecastFeed.HistoryUrl}) &&
+            Bulletin.CurrentOrUpcoming(restored,utc)[45].Text == amend.Text &&
+            Bulletin.Active(restored,f.End.AddTicks(-1))[45].Text == amend.Text &&
+            Bulletin.Active(restored,f.End)[45].Text == "1018",
+            "A fresh install retrieves the active amendment from Air Oceanic and promotes the queued issue at its start");
         var bothExpired = ForecastFeed.Fetch(() => f.End,new[]{45},url=>url==Bulletin.Url ?
             Regional(validity,"2130 UTC 31 October 2026","1015") : chart);
         Check(Bulletin.Active(bothExpired.Rows,f.End).Count==0,"An expired fallback never becomes current");
@@ -168,12 +182,12 @@ internal static class Checks
         Check(Bulletin.CurrentOrUpcoming(downloaded,december.End).Count==0,"The details table removes expired bulletins");
         var noMap = ForecastFeed.Fetch(() => december.Start,new int[0],url => url==Bulletin.Url ?
             Regional(decemberWindow,decemberIssue,"1012") : chart);
-        Check(noMap.Status.Count==3 && Bulletin.Active(noMap.Rows,december.Start)[45].Text=="1012",
+        Check(noMap.Status.Count==4 && Bulletin.Active(noMap.Rows,december.Start)[45].Text=="1012",
             "A refresh before map initialisation can obtain current pressures");
         Check(Bulletin.CurrentOrUpcoming(new[] { f,upcoming },utc)[45]==f,
             "A current forecast takes priority over an upcoming bulletin in details");
         var bothFail = ForecastFeed.Fetch(() => utc,new[]{45},url=>"<html>no service</html>");
-        Check(bothFail.Rows.Count==0 && bothFail.Status.Count==3,"All source errors available to controller");
+        Check(bothFail.Rows.Count==0 && bothFail.Status.Count==4,"All source errors available to controller");
         var merged = Bulletin.Merge(new[]{amend},new[]{f,upcoming},utc);
         Check(Bulletin.Active(merged,utc)[45].Text == amend.Text,"Older fetch cannot undo an amendment");
         Check(Bulletin.Active(merged,f.End)[45] == upcoming,"Future issue activates at inclusive start");
@@ -308,7 +322,7 @@ internal static class Checks
             return url == Bulletin.Url ? Regional(validity,"2130 UTC 31 October 2026","1015") :
                 chart.Replace("2200 UTC 31 October 2026 – 0100 UTC 1 November 2026","0100 UTC - 0400 UTC 1 November 2026");
         });
-        Check(rolloverCalls == 3 && Bulletin.Active(handover.Rows,boundaryNow).ContainsKey(45),
+        Check(rolloverCalls == 4 && Bulletin.Active(handover.Rows,boundaryNow).ContainsKey(45),
             "Crossing expiry during a request checks the fallback using the completion time");
         string assembly = System.Reflection.Assembly.GetExecutingAssembly().Location;
         bool windows = Environment.OSVersion.Platform == PlatformID.Win32NT;

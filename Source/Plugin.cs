@@ -8,7 +8,6 @@ using System.Reflection;
 using System.Text.RegularExpressions;
 using System.Threading;
 using System.Windows.Forms;
-using System.Xml;
 using System.Xml.Linq;
 using vatsys;
 using vatsys.Plugin;
@@ -274,33 +273,8 @@ namespace AreaQNH
         private static List<Forecast> ReadCache(DateTime now)
         {
             if (!File.Exists(CachePath)) return new List<Forecast>();
-            using (var reader = XmlReader.Create(CachePath, new XmlReaderSettings { DtdProcessing = DtdProcessing.Prohibit,
-                MaxCharactersInDocument = 1024*1024, XmlResolver = null }))
-            {
-                return ReadCacheRows(XDocument.Load(reader).Root,now);
-            }
-        }
-
-        internal static List<Forecast> ReadCacheRows(XElement root, DateTime now)
-        {
-            var rows = new List<Forecast>();
-            foreach (var element in root.Elements("area"))
-            {
-                int number;
-                DateTime start,end,issued;
-                string text = element.Value.Trim();
-                if (text.Length == 0 || !Bulletin.TryAreaNumber((string)element.Attribute("n"),out number)) continue;
-                if (!CacheTime(element,"from",out start) || !CacheTime(element,"to",out end) ||
-                    !CacheTime(element,"issue",out issued) || end <= now || !Bulletin.ValidWindow(start,end,issued)) continue;
-                rows.Add(new Forecast { Area=number, Start=start, End=end, Issued=issued, Text=text });
-            }
-            return rows;
-        }
-
-        private static bool CacheTime(XElement element, string attribute, out DateTime utc)
-        {
-            return DateTime.TryParseExact((string)element.Attribute(attribute),"yyyy-MM-dd'T'HH:mm:ss.FFFFFFFK",
-                CultureInfo.InvariantCulture,DateTimeStyles.AssumeUniversal | DateTimeStyles.AdjustToUniversal,out utc);
+            using (var stream = new FileStream(CachePath,FileMode.Open,FileAccess.Read,FileShare.Read | FileShare.Delete))
+            using (var input = new StreamReader(stream)) return ForecastArchive.Read(input,now);
         }
 
         private static List<Forecast> SaveCache(List<Forecast> rows, DateTime now)

@@ -20,9 +20,10 @@ namespace AreaQNH
 
         internal static string Download(string url, Action<string> progress)
         {
-            if (url != Bulletin.Url && url != ForecastFeed.NationalUrl && url != ForecastFeed.ProfileUrl)
+            if (url != Bulletin.Url && url != ForecastFeed.NationalUrl && url != ForecastFeed.ProfileUrl && url != ForecastFeed.HistoryUrl)
                 throw new ArgumentException("Unknown forecast source.");
             string source = url == ForecastFeed.ProfileUrl ? "Australia profile chart" : "Bureau";
+            if (url == ForecastFeed.HistoryUrl) source = "Air Oceanic bulletin archive";
             bool windows = Environment.OSVersion.Platform == PlatformID.Win32NT;
             string system = Environment.SystemDirectory;
             if (windows && Environment.Is64BitOperatingSystem && !Environment.Is64BitProcess)

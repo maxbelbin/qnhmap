@@ -1,7 +1,9 @@
 Area QNH Overlay v0.1.5 for vatSys
 Windows installation
 
-1. Close vatSys. Use the AreaQNH folder from this build. If installing from a packaged ZIP, follow steps 2 and 3. For a folder install, copy AreaQNH to your profile's Plugins folder and continue at step 4.
+1. Close vatSys. If you have a packaged ZIP, follow steps 2 and 3. For a
+   folder install, copy AreaQNH into your profile's Plugins folder and
+   continue at step 4.
 2. Right-click the downloaded ZIP and open Properties > General. If Windows
    shows Unblock, tick it and click OK before extracting. This covers both
    DLLs.
@@ -30,5 +32,5 @@ Close vatSys. In Plugins\AreaQNH\, right-click AreaQNH.dll and 0Harmony.dll
 in turn. Open Properties > General for each file. Tick Unblock wherever it
 appears and click OK. Restart vatSys.
 
-The plugin checks for new forecasts every 30 minutes. To uninstall, close
-vatSys and remove just the AreaQNH folder from your profile's Plugins folder.
+The plugin checks every 30 minutes or after 5 minutes with missing areas.
+To uninstall, close vatSys and remove AreaQNH from the Plugins folder.

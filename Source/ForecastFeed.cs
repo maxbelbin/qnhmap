@@ -23,6 +23,8 @@ namespace AreaQNH
         // JSON used by the AreaQNH chart linked by the Australia profile's MET.xml.
         internal const string ProfileUrl = "https://areaqnh.actuallyleviticus.xyz/api/qnh";
 
+        internal const string HistoryUrl = "https://www.airoceanic.org/weather/area-qnh.php";
+
         [DataContract] private sealed class Chart
         {
             [DataMember(Name="states")] public Dictionary<string,State> States { get; set; }
@@ -116,6 +118,11 @@ namespace AreaQNH
             Read(result,"Bureau",Bulletin.Url,Bulletin.Parse,download,publish);
             if (HasCoverage(result.Rows,expected,utcNow())) return result;
 
+            Read(result,"Air Oceanic bulletin archive",HistoryUrl,body => {
+                using (var input = new StringReader(body)) return ForecastArchive.Read(input,utcNow());
+            },download,publish);
+            if (HasCoverage(result.Rows,expected,utcNow())) return result;
+
             Read(result,"Bureau national XML",NationalUrl,FromNationalProduct,download,publish);
             if (HasCoverage(result.Rows,expected,utcNow())) return result;
 
@@ -135,6 +142,7 @@ namespace AreaQNH
             try
             {
                 var rows = decode(download(url));
+                if (rows.Count == 0) throw new FormatException("No unexpired area forecasts.");
                 // Keep the preferred source last when two rows have identical timestamps.
                 result.Rows.InsertRange(0,rows);
                 var first = rows.OrderBy(r => r.Start).First();
