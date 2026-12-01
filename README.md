@@ -4,15 +4,13 @@ A vatSys plugin for Australian en route controllers. It displays the Bureau of M
 
 ## Install on Windows
 
-1. For the published v0.1.4 release, download **[AreaQNH-v0.1.4.zip](https://github.com/maxbelbin/qnhmap/releases/download/v0.1.4/AreaQNH-v0.1.4.zip)** and close vatSys.
+1. Close vatSys and download **[AreaQNH-v0.1.6.zip](https://github.com/maxbelbin/qnhmap/releases/download/v0.1.6/AreaQNH-v0.1.6.zip)**.
 2. Right-click the downloaded ZIP and open **Properties → General**. If **Unblock** appears, tick it and click **OK** before extracting. This covers both DLLs.
 3. Choose **Extract All**. Set the destination to your active Australia profile's **Plugins** folder, usually `Documents\vatSys Files\Profiles\Australia\Plugins\`. The ZIP creates **AreaQNH**. When upgrading, allow Windows to replace the existing files.
 4. Check that `AreaQNH.dll` and `0Harmony.dll` are together in `Plugins\AreaQNH\`. A copy of the installation instructions is in `AreaQNH\INSTALL.txt`.
-5. Start vatSys with the Australia profile and enable **QNH_AREA** on the radar display. Under **Tools → Area QNH details**, select an area to read the pressures, UTC validity and Bureau wording. **Refresh now** checks immediately.
+5. Start vatSys with the Australia profile and enable **QNH_AREA** on the radar display. Open **Tools → Area QNH details** and check the title shows **v0.1.6**. Select an area to read the pressures, UTC validity and Bureau wording. **Refresh now** checks immediately.
 
 **Already extracted the ZIP and the plugin won't load?** Close vatSys. In `Plugins\AreaQNH\`, right-click `AreaQNH.dll` and `0Harmony.dll` in turn. Open **Properties → General** for each file, tick **Unblock** wherever it appears and click **OK**. Restart vatSys.
-
-To test the v0.1.6 build from this branch, close vatSys and replace the installed `AreaQNH.dll` with the file in this repository’s `AreaQNH` folder. The details window shows the installed version in its title.
 
 To uninstall, close vatSys and remove the plugin’s AreaQNH folder.
 
