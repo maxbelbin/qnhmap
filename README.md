@@ -12,7 +12,7 @@ A vatSys plugin for Australian en route controllers. It displays the Bureau of M
 
 **Already extracted the ZIP and the plugin won't load?** Close vatSys. In `Plugins\AreaQNH\`, right-click `AreaQNH.dll` and `0Harmony.dll` in turn. Open **Properties → General** for each file, tick **Unblock** wherever it appears and click **OK**. Restart vatSys.
 
-To test the v0.1.5 build from this branch, close vatSys and replace the installed `AreaQNH.dll` with the file in this repository’s `AreaQNH` folder. The details window shows the installed version in its title.
+To test the v0.1.6 build from this branch, close vatSys and replace the installed `AreaQNH.dll` with the file in this repository’s `AreaQNH` folder. The details window shows the installed version in its title.
 
 To uninstall, close vatSys and remove the plugin’s AreaQNH folder.
 
@@ -74,6 +74,10 @@ dotnet build .\Source\Tests\Checks.csproj -c Release '-p:VatSysBin=C:\Program Fi
 On Windows, run the checks with `--windows-ui` to exercise the details window’s refresh button and its automatic change from an upcoming bulletin to a current pressure. The test executable needs access to the vatSys runtime DLLs.
 
 To install your own build, use `Source\bin\Release\net472\AreaQNH.dll` in the **AreaQNH** installation folder alongside `0Harmony.dll`. If you share the build, include `INSTALL.txt` and `Harmony-LICENSE.txt` from the repository’s `AreaQNH` folder in the ZIP with both DLLs.
+
+## Feedback
+
+Feedback is appreciated. Message Max on Discord at `@maxyifl`.
 
 ## References
 

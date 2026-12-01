@@ -45,9 +45,9 @@ namespace AreaQNH
             TopMost = true;
             ShowInTaskbar = false;
             StartPosition = FormStartPosition.CenterScreen;
-            ClientSize = new Size(620,510);
+            ClientSize = new Size(620,510 + Font.Height + 6);
 
-            var panel = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 2, RowCount = 5,
+            var panel = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 2, RowCount = 6,
                 Padding = new Padding(10), BackColor = BackColor };
             panel.ColumnStyles.Add(new ColumnStyle(SizeType.Percent,100));
             panel.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
@@ -56,6 +56,7 @@ namespace AreaQNH
             panel.RowStyles.Add(new RowStyle(SizeType.Percent,100));
             panel.RowStyles.Add(new RowStyle(SizeType.AutoSize));
             panel.RowStyles.Add(new RowStyle(SizeType.Absolute,Font.Height * 4 + 10));
+            panel.RowStyles.Add(new RowStyle(SizeType.AutoSize));
             Controls.Add(panel);
 
             coverage.Dock = DockStyle.Fill;
@@ -83,6 +84,10 @@ namespace AreaQNH
             bulletin.AccessibleName = "Selected area bulletin";
             panel.Controls.Add(bulletin,0,4);
             panel.SetColumnSpan(bulletin,2);
+            var feedback = new TextLabel(false) { Text = "Feedback is appreciated. Message Max on Discord at @maxyifl.",
+                Font = Font, AutoSize = true, Margin = new Padding(2,6,2,0) };
+            panel.Controls.Add(feedback,0,5);
+            panel.SetColumnSpan(feedback,2);
             grid.SelectionChanged += (s,e) => UpdateBulletin(DateTime.UtcNow);
             clock.Interval = 500;
             clock.Tick += (s,e) => UpdateView();
