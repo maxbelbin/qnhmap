@@ -14,8 +14,8 @@ using vatsys.Plugin;
 using Map = vatsys.DisplayMaps.Map;
 
 [assembly: AssemblyTitle("Area QNH for vatSys")]
-[assembly: AssemblyVersion("0.1.7.0")]
-[assembly: AssemblyFileVersion("0.1.7.0")]
+[assembly: AssemblyVersion("0.2.0.0")]
+[assembly: AssemblyFileVersion("0.2.0.0")]
 [assembly: System.Runtime.CompilerServices.InternalsVisibleTo("AreaQNH.Checks")]
 
 namespace AreaQNH
@@ -31,6 +31,7 @@ namespace AreaQNH
     internal sealed class Scene
     {
         internal Map Map;
+        internal WatchedAreas Watches;
         internal ZoneView[] Areas = new ZoneView[0];
     }
 
@@ -48,6 +49,8 @@ namespace AreaQNH
         private string renderStatus = "";
         private volatile string mapStatus = "Waiting for the Australia profile.";
         private DetailsWindow details;
+        private RouteWindow route;
+        private readonly WatchedAreas watches;
         private readonly Func<string,Action<string>,string> download;
         private readonly string cachePath;
 
@@ -62,8 +65,9 @@ namespace AreaQNH
         {
             this.download = download;
             this.cachePath = cachePath;
-            AddDetailsMenu(CustomToolStripMenuItemWindowType.Main);
-            AddDetailsMenu(CustomToolStripMenuItemWindowType.ASD);
+            watches = new WatchedAreas(Path.Combine(Path.GetDirectoryName(cachePath),"watched-areas.txt"));
+            AddMenus(CustomToolStripMenuItemWindowType.Main);
+            AddMenus(CustomToolStripMenuItemWindowType.ASD);
             try { Scope.Install(); }
             catch (Exception e)
             {
@@ -78,11 +82,14 @@ namespace AreaQNH
             new Thread(RunMap) { IsBackground = true, Name = "Area QNH map" }.Start();
         }
 
-        private void AddDetailsMenu(CustomToolStripMenuItemWindowType window)
+        private void AddMenus(CustomToolStripMenuItemWindowType window)
         {
             var item = new ToolStripMenuItem("Area QNH details");
             item.Click += (s,e) => ShowDetails();
             MMI.AddCustomMenuItem(new CustomToolStripMenuItem(window, CustomToolStripMenuItemCategory.Tools,item));
+            var routeItem = new ToolStripMenuItem("QNH along route");
+            routeItem.Click += (s,e) => ShowRoute();
+            MMI.AddCustomMenuItem(new CustomToolStripMenuItem(window, CustomToolStripMenuItemCategory.Tools,routeItem));
         }
 
         public void OnFDRUpdate(FDP2.FDR updated) { }
@@ -113,10 +120,16 @@ namespace AreaQNH
                 var now = DateTime.UtcNow;
                 try
                 {
+                    var rows = forecasts;
+                    bool watchChanged = watches.Observe(rows,now);
                     var map = DisplayMaps.Loaded ? DisplayMaps.Maps.FirstOrDefault(m =>
                         string.Equals(m.Name,"QNH_AREA",StringComparison.OrdinalIgnoreCase)) : null;
-                    if (map != null) Publish(map,now);
-                    else mapStatus = "Waiting for the profile's QNH_AREA map";
+                    if (map != null) Publish(map,rows,now,watchChanged);
+                    else
+                    {
+                        mapStatus = "Waiting for the profile's QNH_AREA map";
+                        if (Current.Map != null) Current = new Scene();
+                    }
                 }
                 catch (Exception e) { mapStatus = "Map update failed: " + e.GetBaseException().Message; }
                 StartCheck(false);
@@ -185,14 +198,18 @@ namespace AreaQNH
             return next;
         }
 
-        private void Publish(Map map, DateTime now)
+        private void Publish(Map map, Forecast[] rows, DateTime now, bool watchChanged)
         {
             if (stopping) return;
             var previous = Current;
-            var scene = BuildScene(map,previous,Bulletin.CurrentOrUpcoming(forecasts,now),now,Resolve);
+            var scene = BuildScene(map,previous,Bulletin.CurrentOrUpcoming(rows,now),now,Resolve);
             mapStatus = scene.Areas.Length + " mapped areas";
-            if (ReferenceEquals(scene,previous)) return;
-            Current = scene;
+            if (!ReferenceEquals(scene,previous))
+            {
+                scene.Watches = watches;
+                Current = scene;
+            }
+            else if (!watchChanged) return;
             MMI.InvokeOnGUI(() => MMI.RequestRedraw(true,false,false));
         }
 
@@ -223,21 +240,18 @@ namespace AreaQNH
                     continue;
                 }
                 changed = true;
-                var origin = new Coordinate(z.Anchor.Y,z.Anchor.X);
-                AreaDrawing drawing;
-                try
-                {
-                    if (f != null) drawing = Overlay.Make(z,f.Text,name => resolve(name,origin));
-                    else drawing = new AreaDrawing { Caption = upcoming.HasValue ?
-                        "NEXT " + upcoming.Value.ToString("HHmm'Z'",CultureInfo.InvariantCulture) : "NO DATA" };
-                }
-                catch (Exception e)
-                {
-                    drawing = new AreaDrawing { Caption = "SEE TOOLS", Note = e.GetBaseException().Message };
-                }
+                var drawing = f != null ? DrawForecast(z,f,resolve) : new AreaDrawing { Caption = upcoming.HasValue ?
+                    "NEXT " + upcoming.Value.ToString("HHmm'Z'",CultureInfo.InvariantCulture) : "NO DATA" };
                 next.Add(new ZoneView { Zone = z, Forecast = f, UpcomingFrom = upcoming, Drawing = drawing });
             }
             return changed ? new Scene { Map = map, Areas = next.ToArray() } : previous;
+        }
+
+        internal static AreaDrawing DrawForecast(Zone zone, Forecast forecast, Func<string,Coordinate,Point?> resolve)
+        {
+            var near = new Coordinate(zone.Anchor.Y,zone.Anchor.X);
+            try { return Overlay.Make(zone,forecast.Text,name => resolve(name,near)); }
+            catch (Exception e) { return new AreaDrawing { Caption = "SEE TOOLS", Note = e.GetBaseException().Message }; }
         }
 
         internal static bool SameForecast(Forecast a, Forecast b)
@@ -261,7 +275,7 @@ namespace AreaQNH
             return result.ToArray();
         }
 
-        private static Point ToPoint(Coordinate c) { return new Point(c.Longitude,c.Latitude); }
+        internal static Point ToPoint(Coordinate c) { return new Point(c.Longitude,c.Latitude); }
         private static Point? Resolve(string name, Coordinate near)
         {
             var airport = name.Length == 4 ? Airspace2.GetAirport(name) : null;
@@ -321,12 +335,21 @@ namespace AreaQNH
             finally { if (File.Exists(temp)) File.Delete(temp); }
         }
 
+        internal void ShowRoute()
+        {
+            if (route != null && !route.IsDisposed) { route.Activate(); return; }
+            route = new RouteWindow(() => Current,() => forecasts,() => AircraftRoute.FromTrack(MMI.SelectedTrack),Resolve);
+            route.FormClosed += (s,e) => route = null;
+            route.Show();
+        }
+
         internal void ShowDetails()
         {
             if (details != null && !details.IsDisposed) { details.Activate(); return; }
             details = new DetailsWindow(() => Current, () => forecasts, () => sourceStatus, () => checking,
                 () => string.Join("  ",new[] { mapStatus,renderStatus,Scope.LastError }
-                    .Where(x => !string.IsNullOrEmpty(x))),() => StartCheck(true));
+                    .Where(x => !string.IsNullOrEmpty(x))),() => StartCheck(true),watches,
+                () => MMI.RequestRedraw(true,false,false));
             details.FormClosed += (s,e) => details = null;
             details.Show();
         }

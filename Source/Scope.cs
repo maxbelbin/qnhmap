@@ -141,6 +141,21 @@ namespace AreaQNH
                     used.Add(box);
                 }
             }
+            var watches = scene.Watches?.Snapshot;
+            if (watches != null && watches.Changes.Count > 0)
+            {
+                foreach (var area in visible)
+                {
+                    var change = watches.Recent(area.Zone.Number,now);
+                    if (change == null || area.Forecast == null || !area.Forecast.Current(now)) continue;
+                    var p = screen(area.Zone.Anchor);
+                    float width = w * change.Message.Length;
+                    var box = new RectangleF(p.X-width/2,p.Y+h+2,width,h);
+                    if (!clip.Intersects(box) || Overlaps(used,box)) continue;
+                    drawLabel(change.Message,p.X,box.Top);
+                    used.Add(box);
+                }
+            }
             return lineError;
         }
 

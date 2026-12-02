@@ -7,7 +7,7 @@ using vatsys;
 
 namespace AreaQNH
 {
-    internal sealed class DetailsWindow : BaseForm
+    internal sealed class DetailsWindow : QnhWindow
     {
         private readonly TextLabel coverage = new TextLabel(false);
         private readonly TextField source = new TextField();
@@ -19,33 +19,30 @@ namespace AreaQNH
         private readonly Func<Forecast[]> forecasts;
         private readonly Func<string> sourceStatus, mapStatus;
         private readonly Func<bool> checking;
+        private readonly WatchedAreas watches;
+        private readonly Action redraw;
+        private readonly CheckBox watchedOnly = new CheckBox();
+        private WatchSnapshot displayedWatches;
+        private bool filling;
+        private string watchError;
         private Scene displayed;
         private Forecast[] displayedRows;
         private DateTime nextChange, lastTick;
         private string coverageText = "";
 
         internal DetailsWindow(Func<Scene> scene, Func<Forecast[]> forecasts, Func<string> sourceStatus, Func<bool> checking,
-            Func<string> mapStatus, Action requestRefresh)
+            Func<string> mapStatus, Action requestRefresh, WatchedAreas watches = null, Action redraw = null)
         {
             this.scene = scene;
             this.forecasts = forecasts;
             this.sourceStatus = sourceStatus;
             this.mapStatus = mapStatus;
             this.checking = checking;
+            this.watches = watches ?? new WatchedAreas(null);
+            this.redraw = redraw;
             Text = "Area QNH details  v" + typeof(AreaQnhPlugin).Assembly.GetName().Version.ToString(3);
             Name = "AreaQNHDetails";
-            Font = MMI.eurofont_winsml;
-            BackColor = Colours.GetColour(Colours.Identities.WindowBackground);
-            ForeColor = Colours.GetColour(Colours.Identities.GenericText);
-            FormBorderStyle = FormBorderStyle.FixedToolWindow;
-            Resizeable = false;
-            HasCloseButton = true;
-            HasMinimizeButton = HasMaximizeButton = HasSendBackButton = MiddleClickClose = false;
-            HideOnClose = false;
-            TopMost = true;
-            ShowInTaskbar = false;
-            StartPosition = FormStartPosition.CenterScreen;
-            ClientSize = new Size(620,510 + Font.Height + 6);
+            ClientSize = new Size(735,510 + Font.Height + 6);
 
             var panel = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 2, RowCount = 6,
                 Padding = new Padding(10), BackColor = BackColor };
@@ -62,7 +59,16 @@ namespace AreaQNH
             coverage.Dock = DockStyle.Fill;
             coverage.TextAlign = ContentAlignment.MiddleLeft;
             coverage.Font = Font;
-            panel.Controls.Add(coverage,0,0);
+            var toolbar = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 2, RowCount = 1, Margin = Padding.Empty };
+            toolbar.ColumnStyles.Add(new ColumnStyle(SizeType.Percent,100));
+            toolbar.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
+            toolbar.Controls.Add(coverage,0,0);
+            watchedOnly.Text = "Watched only";
+            watchedOnly.AutoSize = true;
+            watchedOnly.Anchor = AnchorStyles.Left;
+            watchedOnly.CheckedChanged += (s,e) => { displayedWatches = null; UpdateView(); };
+            toolbar.Controls.Add(watchedOnly,1,0);
+            panel.Controls.Add(toolbar,0,0);
             refresh.Text = "Refresh now";
             refresh.AutoSize = true;
             refresh.MinimumSize = new Size(108,28);
@@ -88,45 +94,25 @@ namespace AreaQNH
                 Font = Font, AutoSize = true, Margin = new Padding(2,6,2,0) };
             panel.Controls.Add(feedback,0,5);
             panel.SetColumnSpan(feedback,2);
-            grid.SelectionChanged += (s,e) => UpdateBulletin(DateTime.UtcNow);
+            grid.CurrentCellChanged += (s,e) => { if (!filling) UpdateBulletin(DateTime.UtcNow); };
+            grid.CellContentClick += (s,e) => {
+                if (e.RowIndex >= 0 && e.ColumnIndex == grid.Columns["Watch"].Index) ToggleWatch(grid.Rows[e.RowIndex]);
+            };
+            grid.KeyDown += (s,e) => {
+                if (e.KeyCode != Keys.Space || grid.CurrentRow == null) return;
+                e.Handled = e.SuppressKeyPress = true;
+                ToggleWatch(grid.CurrentRow);
+            };
             clock.Interval = 500;
             clock.Tick += (s,e) => UpdateView();
             UpdateView();
             clock.Start();
         }
 
-        private void ConfigureField(TextField field)
-        {
-            field.Font = Font;
-            field.Dock = DockStyle.Fill;
-            field.Multiline = true;
-            field.ReadOnly = true;
-            field.WordWrap = true;
-            field.ScrollBars = ScrollBars.Vertical;
-        }
-
         private void ConfigureGrid()
         {
-            var selected = Colours.GetColour(Colours.Identities.WindowButtonSelected);
-            var text = Colours.GetColour(Colours.Identities.InteractiveText);
+            StyleGrid(grid);
             grid.AccessibleName = "Area QNH forecasts";
-            grid.Dock = DockStyle.Fill;
-            grid.ReadOnly = true;
-            grid.MultiSelect = grid.RowHeadersVisible = grid.AllowUserToAddRows = false;
-            grid.AllowUserToDeleteRows = grid.AllowUserToResizeRows = false;
-            grid.BackgroundColor = BackColor;
-            grid.GridColor = Colours.GetColour(Colours.Identities.ListSeparator);
-            grid.EnableHeadersVisualStyles = false;
-            grid.ColumnHeadersHeightSizeMode = DataGridViewColumnHeadersHeightSizeMode.AutoSize;
-            grid.AutoSizeColumnsMode = DataGridViewAutoSizeColumnsMode.Fill;
-            grid.SelectionMode = DataGridViewSelectionMode.FullRowSelect;
-            grid.CellBorderStyle = DataGridViewCellBorderStyle.SingleHorizontal;
-            grid.DefaultCellStyle = new DataGridViewCellStyle { Font = Font, BackColor = BackColor,
-                ForeColor = text, SelectionBackColor = selected, SelectionForeColor = text,
-                Padding = new Padding(3,0,3,0) };
-            grid.ColumnHeadersDefaultCellStyle = new DataGridViewCellStyle(grid.DefaultCellStyle) {
-                ForeColor = ForeColor, SelectionBackColor = BackColor, SelectionForeColor = ForeColor };
-            grid.RowTemplate.Height = Font.Height + 6;
             grid.Columns.Add(new DataGridViewTextBoxColumn { HeaderText = "Area", FillWeight = 13,
                 SortMode = DataGridViewColumnSortMode.NotSortable });
             grid.Columns.Add(new DataGridViewTextBoxColumn { HeaderText = "QNH (hPa)", FillWeight = 43,
@@ -135,6 +121,10 @@ namespace AreaQNH
                 SortMode = DataGridViewColumnSortMode.NotSortable });
             grid.Columns.Add(new DataGridViewTextBoxColumn { HeaderText = "Until (UTC)", FillWeight = 22,
                 SortMode = DataGridViewColumnSortMode.NotSortable });
+            grid.Columns.Add(new DataGridViewCheckBoxColumn { Name = "Watch", HeaderText = "Watch", DisplayIndex = 0,
+                AutoSizeMode = DataGridViewAutoSizeColumnMode.AllCells, SortMode = DataGridViewColumnSortMode.NotSortable });
+            grid.Columns.Add(new DataGridViewTextBoxColumn { HeaderText = "Recent change", FillWeight = 31,
+                SortMode = DataGridViewColumnSortMode.NotSortable });
         }
 
         private void UpdateView()
@@ -142,51 +132,88 @@ namespace AreaQNH
             var now = DateTime.UtcNow;
             var current = scene();
             var rows = forecasts();
-            if (!ReferenceEquals(current,displayed) || !ReferenceEquals(rows,displayedRows) ||
+            var snapshot = watches.Snapshot;
+            if (!ReferenceEquals(snapshot,displayedWatches) || !ReferenceEquals(current,displayed) || !ReferenceEquals(rows,displayedRows) ||
                 now >= nextChange || now < lastTick)
             {
+                displayedWatches = snapshot;
                 displayed = current;
                 displayedRows = rows;
                 nextChange = Bulletin.NextTransition(rows,now,DateTime.MaxValue);
+                foreach (var change in snapshot.Changes.Values)
+                    if (change.Until > now && change.Until < nextChange) nextChange = change.Until;
                 UpdateGrid(current,rows,now);
             }
             lastTick = now;
             coverage.Text = coverageText + "   |   PC UTC " + now.ToString("HH:mm:ss",CultureInfo.InvariantCulture);
             string status = sourceStatus() + Environment.NewLine + mapStatus() + ". Checks every 30 minutes, or 5 minutes with missing QNHs.";
+            if (watchError != null) status += Environment.NewLine + watchError;
             if (source.Text != status) source.Text = status;
             bool busy = checking();
             refresh.Enabled = !busy;
             refresh.Text = busy ? "Checking..." : "Refresh now";
         }
 
+        private void ToggleWatch(DataGridViewRow row)
+        {
+            if (!(row.Cells[0].Value is int number)) return;
+            try
+            {
+                var now = DateTime.UtcNow;
+                Bulletin.Active(forecasts(),now).TryGetValue(number,out var current);
+                watches.Set(number,!watches.Snapshot.Areas.Contains(number),current,now);
+                watchError = null;
+                redraw?.Invoke();
+            }
+            catch (System.IO.IOException e) { watchError = "Could not save watched areas. " + e.Message; }
+            catch (UnauthorizedAccessException e) { watchError = "Could not save watched areas. " + e.Message; }
+            UpdateView();
+        }
+
         private void UpdateGrid(Scene current, Forecast[] rows, DateTime now)
         {
             var selected = Bulletin.CurrentOrUpcoming(rows,now);
             var mapped = current.Areas.ToLookup(a => a.Zone.Number);
-            var areas = (current.Areas.Length == 0 ? selected.Keys.AsEnumerable() : mapped.Select(g => g.Key))
-                .OrderBy(n => n).ToArray();
-            int currentCount = 0;
-            // Keep the same row objects across bulletins to preserve focus and scroll.
-            while (grid.Rows.Count > areas.Length) grid.Rows.RemoveAt(grid.Rows.Count-1);
-            for (int i = 0; i < areas.Length; i++)
+            var all = (current.Areas.Length == 0 ? selected.Keys.AsEnumerable() : mapped.Select(g => g.Key)).ToArray();
+            var pins = displayedWatches.Areas;
+            var areas = all.Concat(pins).Distinct().Where(n => !watchedOnly.Checked || pins.Contains(n))
+                .OrderByDescending(n => pins.Contains(n)).ThenBy(n => n).ToArray();
+            var selectedArea = grid.CurrentRow?.Cells[0].Value as int?;
+            int currentCount = all.Count(n => selected.TryGetValue(n,out var f) && f.Current(now));
+            coverageText = currentCount + " / " + all.Length + " areas current";
+            filling = true;
+            try
             {
-                int number = areas[i];
-                Forecast f;
-                selected.TryGetValue(number,out f);
-                var view = mapped[number].FirstOrDefault();
-                string value = "NO DATA";
-                if (f != null && f.Current(now))
+                while (grid.Rows.Count > areas.Length) grid.Rows.RemoveAt(grid.Rows.Count-1);
+                for (int i = 0; i < areas.Length; i++)
                 {
-                    currentCount++;
-                    value = view != null && AreaQnhPlugin.SameForecast(view.Forecast,f) ? Summary(view) : f.Text;
+                    int number = areas[i];
+                    selected.TryGetValue(number,out var f);
+                    var view = mapped[number].FirstOrDefault();
+                    string value = "NO DATA";
+                    var change = displayedWatches.Recent(number,now);
+                    if (f != null && f.Current(now))
+                        value = view != null && AreaQnhPlugin.SameForecast(view.Forecast,f) ? Summary(view) : f.Text;
+                    else
+                    {
+                        change = null;
+                        if (f != null) value = "UPCOMING";
+                    }
+                    if (i == grid.Rows.Count) grid.Rows.Add();
+                    var row = grid.Rows[i];
+                    row.Tag = f;
+                    row.SetValues(number,value,f == null ? "" : ShortUtc(f.Start),f == null ? "" : ShortUtc(f.End),
+                        pins.Contains(number),change?.Message);
+                    var style = row.Cells[5].Style;
+                    style.BackColor = change == null ? Color.Empty : Colours.GetColour(Colours.Identities.WindowWarning);
+                    style.SelectionBackColor = style.BackColor;
+                    style.SelectionForeColor = change == null ? Color.Empty : grid.DefaultCellStyle.ForeColor;
                 }
-                else if (f != null) value = "UPCOMING";
-                if (i == grid.Rows.Count) grid.Rows.Add();
-                var row = grid.Rows[i];
-                row.Tag = f;
-                row.SetValues(number,value,f == null ? "" : ShortUtc(f.Start),f == null ? "" : ShortUtc(f.End));
+                int index = selectedArea.HasValue ? Array.IndexOf(areas,selectedArea.Value) : -1;
+                if (index >= 0 && grid.CurrentRow?.Index != index)
+                    grid.CurrentCell = grid.Rows[index].Cells[grid.CurrentCell?.ColumnIndex ?? 0];
             }
-            coverageText = currentCount + " / " + areas.Length + " areas current";
+            finally { filling = false; }
             UpdateBulletin(now);
         }
 
@@ -208,7 +235,7 @@ namespace AreaQNH
         private void UpdateBulletin(DateTime now)
         {
             var row = grid.CurrentRow;
-            string text = "";
+            string text = watchedOnly.Checked && grid.Rows.Count == 0 ? "Untick Watched only, then tick Watch beside an area." : "";
             if (row != null && row.Cells[0].Value is int)
             {
                 int number = (int)row.Cells[0].Value;
@@ -220,6 +247,8 @@ namespace AreaQNH
                     text += f.Current(now) ? "   Issued " + AreaQnhPlugin.Utc(f.Issued) :
                         "   Upcoming from " + AreaQnhPlugin.Utc(f.EffectiveFrom);
                     text += Environment.NewLine + f.Text;
+                    var change = f.Current(now) ? displayedWatches?.Recent(number,now) : null;
+                    if (change != null) text += Environment.NewLine + "Previously: " + change.Before;
                     var view = displayed?.Areas.FirstOrDefault(a => a.Zone.Number == number);
                     if (view != null && AreaQnhPlugin.SameForecast(view.Forecast,f) && view.Drawing.Note != null)
                         text += Environment.NewLine + view.Drawing.Note;
