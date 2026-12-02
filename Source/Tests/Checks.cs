@@ -1,6 +1,10 @@
 using System;
 using System.Collections.Generic;
+using System.Diagnostics;
+using System.IO;
 using System.Linq;
+using System.Threading;
+using System.Windows.Forms;
 using System.Xml.Linq;
 using AreaQNH;
 using vatsys;
@@ -86,11 +90,77 @@ internal static class Checks
         }
     }
 
+    private static void CheckRefreshAfterSplash()
+    {
+        var folder = Path.Combine(Path.GetTempPath(), "AreaQNH-check-" + Guid.NewGuid().ToString("N"));
+        var cache = Path.Combine(folder, "bulletins.xml");
+        var handover = DateTime.MinValue;
+        int reads = 0;
+        Func<string,Action<string>,string> download = (url, progress) => {
+            if (url != ForecastFeed.HistoryUrl) throw new IOException("No bulletin from this test source.");
+            var now = DateTime.UtcNow;
+            int sequence = Interlocked.Increment(ref reads);
+            if (sequence == 1) handover = now.AddSeconds(6);
+            var start = sequence == 1 ? now.AddMinutes(-30) : handover;
+            var end = sequence == 1 ? handover : handover.AddHours(3);
+            return new XElement("forecasts", new XElement("area", new XAttribute("n",45),
+                new XAttribute("from",start), new XAttribute("to",end), new XAttribute("issue",now),
+                (1010 + sequence).ToString(System.Globalization.CultureInfo.InvariantCulture))).ToString();
+        };
+
+        try
+        {
+            AreaQnhPlugin plugin = null;
+            using (var splash = new Form())
+            {
+                splash.Shown += (sender, args) => {
+                    plugin = new AreaQnhPlugin(download,cache);
+                    splash.BeginInvoke(new MethodInvoker(splash.Close));
+                };
+                // Ending the last message loop reproduces the gap before vatSys opens the radar window.
+                Application.Run(splash);
+            }
+            plugin.ShowDetails();
+            using (var window = Application.OpenForms.OfType<DetailsWindow>().Single())
+            {
+                var panel = window.Controls.OfType<TableLayoutPanel>().Single();
+                var grid = panel.Controls.OfType<DataGridView>().Single();
+                var refresh = panel.Controls.OfType<GenericButton>().Single();
+                ExpectPressure(grid,refresh,"1011","The startup forecast appears after the splash closes");
+                ExpectPressure(grid,refresh,"1012","The automatic check replaces the expired startup forecast");
+                refresh.PerformClick();
+                ExpectPressure(grid,refresh,"1013","Refresh now fetches a new forecast in the same session");
+                window.Close();
+            }
+        }
+        finally
+        {
+            if (Directory.Exists(folder)) Directory.Delete(folder,true);
+        }
+    }
+
+    private static void ExpectPressure(DataGridView grid, GenericButton refresh, string pressure, string message)
+    {
+        var elapsed = Stopwatch.StartNew();
+        while (elapsed.Elapsed < TimeSpan.FromSeconds(15))
+        {
+            Application.DoEvents();
+            if (refresh.Enabled && grid.Rows.Count == 1 && (string)grid.Rows[0].Cells[1].Value == pressure)
+            {
+                Check(true,message);
+                return;
+            }
+            Thread.Sleep(25);
+        }
+        Check(false,message);
+    }
+
     [STAThread]
     private static void Main(string[] args)
     {
         if (args.Length == 1 && args[0] == "--windows-ui")
         {
+            CheckRefreshAfterSplash();
             CheckRefreshWindow();
             Console.WriteLine(count+" Windows UI checks passed.");
             return;

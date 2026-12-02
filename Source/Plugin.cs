@@ -14,8 +14,8 @@ using vatsys.Plugin;
 using Map = vatsys.DisplayMaps.Map;
 
 [assembly: AssemblyTitle("Area QNH for vatSys")]
-[assembly: AssemblyVersion("0.1.6.0")]
-[assembly: AssemblyFileVersion("0.1.6.0")]
+[assembly: AssemblyVersion("0.1.7.0")]
+[assembly: AssemblyFileVersion("0.1.7.0")]
 [assembly: System.Runtime.CompilerServices.InternalsVisibleTo("AreaQNH.Checks")]
 
 namespace AreaQNH
@@ -48,13 +48,20 @@ namespace AreaQNH
         private string renderStatus = "";
         private volatile string mapStatus = "Waiting for the Australia profile.";
         private DetailsWindow details;
-        private static readonly string CachePath = Path.Combine(
-            Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "vatSys", "AreaQNH", "bulletins.xml");
+        private readonly Func<string,Action<string>,string> download;
+        private readonly string cachePath;
 
         public string Name { get { return "Area QNH"; } }
 
-        public AreaQnhPlugin()
+        public AreaQnhPlugin() : this(SystemForecastClient.Download, Path.Combine(
+            Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "vatSys", "AreaQNH", "bulletins.xml"))
         {
+        }
+
+        internal AreaQnhPlugin(Func<string,Action<string>,string> download, string cachePath)
+        {
+            this.download = download;
+            this.cachePath = cachePath;
             AddDetailsMenu(CustomToolStripMenuItemWindowType.Main);
             AddDetailsMenu(CustomToolStripMenuItemWindowType.ASD);
             try { Scope.Install(); }
@@ -63,7 +70,9 @@ namespace AreaQNH
                 renderStatus = "Scope integration unavailable: " + e.GetBaseException().Message;
                 Errors.Add(new Exception(renderStatus, e), Name);
             }
-            Application.ApplicationExit += (s,e) => {
+            // vatSys closes the splash message loop before it starts the radar window's loop.
+            // WinForms can raise ApplicationExit during that handover, in the same process.
+            AppDomain.CurrentDomain.ProcessExit += (s,e) => {
                 lock (wake) { stopping = true; Monitor.Pulse(wake); }
             };
             new Thread(RunMap) { IsBackground = true, Name = "Area QNH map" }.Start();
@@ -137,7 +146,7 @@ namespace AreaQNH
                 int[] expected = Current.Areas.Select(a => a.Zone.Number).ToArray();
                 string cacheStatus = "";
                 var result = ForecastFeed.Fetch(() => DateTime.UtcNow,expected,
-                    url => SystemForecastClient.Download(url,stage => {
+                    url => download(url,stage => {
                         sourceStatus = "Contacting " + stage + " at " + CheckUtc(DateTime.UtcNow) + ".";
                     }),rows => {
                         var received = DateTime.UtcNow;
@@ -270,14 +279,14 @@ namespace AreaQNH
             return t.ToString("dd MMM HH:mm:ss'Z'",CultureInfo.InvariantCulture);
         }
 
-        private static List<Forecast> ReadCache(DateTime now)
+        private List<Forecast> ReadCache(DateTime now)
         {
-            if (!File.Exists(CachePath)) return new List<Forecast>();
-            using (var stream = new FileStream(CachePath,FileMode.Open,FileAccess.Read,FileShare.Read | FileShare.Delete))
+            if (!File.Exists(cachePath)) return new List<Forecast>();
+            using (var stream = new FileStream(cachePath,FileMode.Open,FileAccess.Read,FileShare.Read | FileShare.Delete))
             using (var input = new StreamReader(stream)) return ForecastArchive.Read(input,now);
         }
 
-        private static List<Forecast> SaveCache(List<Forecast> rows, DateTime now)
+        private List<Forecast> SaveCache(List<Forecast> rows, DateTime now)
         {
             using (var mutex = new Mutex(false,@"Local\vatSys_AreaQNH_forecast_cache"))
             {
@@ -298,21 +307,21 @@ namespace AreaQNH
             }
         }
 
-        private static void WriteCache(List<Forecast> rows)
+        private void WriteCache(List<Forecast> rows)
         {
-            Directory.CreateDirectory(Path.GetDirectoryName(CachePath));
-            var temp = CachePath + "." + Guid.NewGuid().ToString("N") + ".tmp";
+            Directory.CreateDirectory(Path.GetDirectoryName(cachePath));
+            var temp = cachePath + "." + Guid.NewGuid().ToString("N") + ".tmp";
             try
             {
                 new XElement("forecasts",rows.Select(f => new XElement("area", new XAttribute("n",f.Area),
                     new XAttribute("from",f.Start),new XAttribute("to",f.End),new XAttribute("issue",f.Issued),f.Text))).Save(temp);
-                if (File.Exists(CachePath)) File.Replace(temp,CachePath,null);
-                else File.Move(temp,CachePath);
+                if (File.Exists(cachePath)) File.Replace(temp,cachePath,null);
+                else File.Move(temp,cachePath);
             }
             finally { if (File.Exists(temp)) File.Delete(temp); }
         }
 
-        private void ShowDetails()
+        internal void ShowDetails()
         {
             if (details != null && !details.IsDisposed) { details.Activate(); return; }
             details = new DetailsWindow(() => Current, () => forecasts, () => sourceStatus, () => checking,
