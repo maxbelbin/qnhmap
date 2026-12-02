@@ -46,6 +46,18 @@ Each successful download is saved as it arrives. For example, at 09:31 UTC an av
 
 The details window shows the PC’s UTC clock and the time of the last completed check. **Refresh now** checks the sources even while the profile map is loading. If the next bulletin arrives before its validity starts and there is no current bulletin for that area, the row reads **UPCOMING**. Select it to read the forecast and its start time. When it becomes valid, the pressure appears automatically. Moved split lines are replaced and merged areas lose their old lines. Cached pressures expire at the Bureau’s published time. The cache is under `%LOCALAPPDATA%\vatSys\AreaQNH`.
 
+## QNH along route
+
+Select an aircraft on the radar display and open **Tools → QNH along route**. The window follows the selected aircraft. Its first row shows the present position. The following rows show where the aircraft enters another area, crosses a split or reaches a forecast change on the way to a fix. Distances are cumulative nautical miles from the aircraft. Select a row to read the bulletin used at that crossing and its UTC validity.
+
+The plugin follows the remaining vatSys flight-plan waypoints. It uses waypoint time estimates where available and falls back to groundspeed. A crossing can use an already-received future bulletin. **No valid forecast** marks a gap at the estimated time. **ETA unknown** means the route is known but vatSys supplied insufficient timing information. **See bulletin** marks wording the plugin could not resolve. The route stops at an unresolved waypoint.
+
+## Watched areas
+
+Open **Tools → Area QNH details** and tick **Watch** beside an area, or select its row and press **Space**. Watched areas move to the top. Tick **Watched only** to filter the table. Your choices are saved on this PC and restored when vatSys restarts.
+
+When a watched forecast changes, **Recent change** shows the pressure change (for example, **1015 → 1012 hPa**), or identifies a changed split. Select the row to compare the previous wording with the current bulletin. The change stays visible for two minutes and appears below the scope pressure where there is room. A reissue with the same pressures and split stays quiet.
+
 ## How boundaries are drawn
 
 The plugin reads the outlines and label positions from the loaded profile. It resolves named aerodromes and fixes through vatSys navigation data and reads explicit forecast coordinates, meridians and parallels. It understands compass-side, BETWEEN and REST clauses, including multi-fix paths and several subdivisions in one area.
@@ -71,7 +83,7 @@ dotnet build .\Source\Tests\Checks.csproj -c Release '-p:VatSysBin=C:\Program Fi
 .\Source\Tests\bin\Release\net472\AreaQNH.Checks.exe
 ```
 
-On Windows, run the checks with `--windows-ui` to exercise automatic and manual checks after the splash screen closes, and the change from an upcoming bulletin to a current pressure. The test executable needs access to the vatSys runtime DLLs.
+On Windows, run the checks with `--windows-ui` to exercise automatic and manual checks after the splash screen closes, bulletin handover, watch controls and route selection. The test executable needs access to the vatSys runtime DLLs.
 
 To install your own build, use `Source\bin\Release\net472\AreaQNH.dll` in the **AreaQNH** installation folder alongside `0Harmony.dll`. If you share the build, include `INSTALL.txt` and `Harmony-LICENSE.txt` from the repository’s `AreaQNH` folder in the ZIP with both DLLs.
 

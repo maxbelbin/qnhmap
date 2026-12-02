@@ -14,6 +14,7 @@ namespace AreaQNH
     internal sealed class AreaDrawing
     {
         internal string Caption, Note;
+        internal Func<Point,string> PressureAt;
         internal readonly List<Point[]> Paths = new List<Point[]>();
         internal readonly List<Segment> Lines = new List<Segment>();
         internal readonly List<ExtraLabel> Labels = new List<ExtraLabel>();
@@ -21,7 +22,7 @@ namespace AreaQNH
 
     internal static class Overlay
     {
-        private const string Pressure = @"(?:[89]\d{2}|10\d{2}|1100)";
+        internal const string Pressure = @"(?:[89]\d{2}|10\d{2}|1100)";
         private const string Path = @"[A-Z0-9./]+";
         private static readonly Regex Single = new Regex("^" + Pressure + "$");
         private static readonly Regex Side = new Regex(@"^(N|NE|E|SE|S|SW|W|NW) OF (" + Path + @")$");
@@ -30,7 +31,7 @@ namespace AreaQNH
         internal static AreaDrawing Make(Zone zone, string raw, Func<string,Point?> resolve)
         {
             string text = Regex.Replace(raw.Trim().TrimEnd('='), @"\s*/\s*", "/").Trim();
-            if (Single.IsMatch(text)) return new AreaDrawing { Caption = text };
+            if (Single.IsMatch(text)) return new AreaDrawing { Caption = text, PressureAt = p => text };
             try { return Divide(zone, text, resolve); }
             catch (FormatException e)
             {
@@ -146,6 +147,7 @@ namespace AreaQNH
                 }
             }
             if (scores.Any(v => v < 0)) throw new FormatException("Could not locate every forecast portion.");
+            drawing.PressureAt = p => values[classify(p)];
             int primary = -1;
             if (Geometry.Contains(zone.Ring,zone.Anchor) && zone.Clearance(zone.Anchor, drawing.Lines) > .000001)
                 primary = classify(zone.Anchor);

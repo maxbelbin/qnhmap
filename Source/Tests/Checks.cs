@@ -10,7 +10,7 @@ using AreaQNH;
 using vatsys;
 using Map = vatsys.DisplayMaps.Map;
 
-internal static class Checks
+internal static partial class Checks
 {
     private static int count;
     private static void Check(bool value, string name)
@@ -132,6 +132,7 @@ internal static class Checks
                 ExpectPressure(grid,refresh,"1013","Refresh now fetches a new forecast in the same session");
                 window.Close();
             }
+            CheckRouteMenu();
         }
         finally
         {
@@ -162,6 +163,7 @@ internal static class Checks
         {
             CheckRefreshAfterSplash();
             CheckRefreshWindow();
+            CheckFeatureWindows();
             Console.WriteLine(count+" Windows UI checks passed.");
             return;
         }
@@ -269,6 +271,8 @@ internal static class Checks
         Check(Bulletin.Active(versions,pending.Issued)[45] == pending,
             "Same-period amendment takes effect at its issue time");
         CheckCacheRecovery(utc,f);
+        CheckRoute();
+        CheckWatched();
         Check(Bulletin.Parse(Regional("2200 UTC - 0100 UTC 1 November 2026","2130 UTC 31 October 2026","1002"))[0].Start == f.Start,
             "Shared end date across midnight");
         Check(Bulletin.Parse(Regional("2200 UTC 31 October 2026 - 0100 UTC","2130 UTC 31 October 2026","1002"))[0].End == f.End,
