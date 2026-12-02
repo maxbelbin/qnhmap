@@ -88,6 +88,11 @@ internal static partial class Checks
         var ambiguous=lookup(new[]{unresolved}).Trace(shortFlight,now).Single();
         Check(ambiguous.Qnh=="See bulletin" && ambiguous.Bulletin==unresolved,"Unresolved subdivisions retain their own bulletin");
 
+        var roundedEdges = new Scene { Areas=new[]{Rectangle(41,130,134),Rectangle(42,134.00000004,139)} };
+        var rounded = new RouteQnh(roundedEdges,new[]{split,adjacent},(key,near)=>null);
+        Check(rounded.Trace(Flight(131,138,now.AddHours(1)),now).Select(r=>r.Area).SequenceEqual(new int?[]{41,41,42}),
+            "Different coordinate precision on a shared profile edge produces one area crossing");
+
         var thin=Rectangle(43,134.02,134.03);
         var thinMap=new Scene { Areas=new[]{thin} };
         var narrow=new RouteQnh(thinMap,new[]{Issue(43,now,now.AddHours(3),"998")},(key,near)=>null);

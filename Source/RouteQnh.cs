@@ -145,9 +145,10 @@ namespace AreaQNH
             var delta = chord.B-chord.A;
             var candidates = areas.Where(a => Near(a.Zone,chord.A,chord.B)).ToArray();
             var stops = new List<double> { 0,1 };
+            var borders = new List<double>();
             foreach (var area in candidates)
             {
-                AddCrossings(stops,chord,area.Zone.Edges);
+                AddCrossings(borders,chord,area.Zone.Edges);
                 if (!start.HasValue || !end.HasValue) continue;
                 foreach (var f in bulletins[area.Zone.Number])
                 {
@@ -155,8 +156,19 @@ namespace AreaQNH
                     // Validity and amendments can change pressure before the next geographic crossing.
                     foreach (var t in new[] {f.EffectiveFrom,f.End})
                         if (t > start && t < end) stops.Add((double)(t-start.Value).Ticks/(end.Value-start.Value).Ticks);
-                    AddCrossings(stops,chord,Drawing(area,f).Lines);
+                    AddCrossings(borders,chord,Drawing(area,f).Lines);
                 }
+            }
+            // Adjacent profile polygons can spell a shared vertex in DMS and rounded
+            // decimal degrees. Coalesce sub-metre spatial crossings, keeping UTC transitions exact.
+            const double sameBorderNm = 0.0001;
+            borders.Sort();
+            double lastBorder = 0;
+            foreach (double border in borders)
+            {
+                if ((border-lastBorder)*length <= sameBorderNm || (1-border)*length <= sameBorderNm) continue;
+                stops.Add(border);
+                lastBorder = border;
             }
             stops.Sort();
             double previous = 0;
