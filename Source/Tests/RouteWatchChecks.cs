@@ -232,6 +232,8 @@ internal static partial class Checks
             var grid=panel.Controls.OfType<DataGridView>().Single();
             var filter=panel.Controls.OfType<TableLayoutPanel>().Single().Controls.OfType<CheckBox>().Single();
             grid.CurrentCell=grid.Rows[1].Cells["Watch"];
+            Check(panel.Controls.OfType<TextField>().Single(c=>c.AccessibleName=="Selected area bulletin").Text.Contains("Area 42"),
+                "Changing the current cell immediately displays the newly selected area");
             typeof(DataGridView).GetMethod("OnCellContentClick",BindingFlags.Instance|BindingFlags.NonPublic)
                 .Invoke(grid,new object[]{new DataGridViewCellEventArgs(grid.Columns["Watch"].Index,1)});
             Check((int)grid.Rows[0].Cells[0].Value==42 && (int)grid.CurrentRow.Cells[0].Value==42 &&

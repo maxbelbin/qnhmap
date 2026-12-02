@@ -49,7 +49,7 @@ namespace AreaQNH
             ConfigureField(bulletin);
             bulletin.AccessibleName = "Bulletin at the selected crossing";
             panel.Controls.Add(bulletin,0,2);
-            grid.SelectionChanged += (s,e) => ShowBulletin();
+            grid.CurrentCellChanged += (s,e) => ShowBulletin();
             clock.Interval = 2000;
             clock.Tick += (s,e) => UpdateView();
             UpdateView();

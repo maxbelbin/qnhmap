@@ -94,7 +94,7 @@ namespace AreaQNH
                 Font = Font, AutoSize = true, Margin = new Padding(2,6,2,0) };
             panel.Controls.Add(feedback,0,5);
             panel.SetColumnSpan(feedback,2);
-            grid.SelectionChanged += (s,e) => { if (!filling) UpdateBulletin(DateTime.UtcNow); };
+            grid.CurrentCellChanged += (s,e) => { if (!filling) UpdateBulletin(DateTime.UtcNow); };
             grid.CellContentClick += (s,e) => {
                 if (e.RowIndex >= 0 && e.ColumnIndex == grid.Columns["Watch"].Index) ToggleWatch(grid.Rows[e.RowIndex]);
             };
