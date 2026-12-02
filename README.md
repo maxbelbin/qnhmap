@@ -4,11 +4,11 @@ A vatSys plugin for Australian en route controllers. It displays the Bureau of M
 
 ## Install on Windows
 
-1. Close vatSys and download **[AreaQNH-v0.1.6.zip](https://github.com/maxbelbin/qnhmap/releases/download/v0.1.6/AreaQNH-v0.1.6.zip)**.
+1. Close vatSys and download the `AreaQNH-v*.zip` file under **Assets** on the [latest release](https://github.com/maxbelbin/qnhmap/releases/latest).
 2. Right-click the downloaded ZIP and open **Properties → General**. If **Unblock** appears, tick it and click **OK** before extracting. This covers both DLLs.
 3. Choose **Extract All**. Set the destination to your active Australia profile's **Plugins** folder, usually `Documents\vatSys Files\Profiles\Australia\Plugins\`. The ZIP creates **AreaQNH**. When upgrading, allow Windows to replace the existing files.
 4. Check that `AreaQNH.dll` and `0Harmony.dll` are together in `Plugins\AreaQNH\`. A copy of the installation instructions is in `AreaQNH\INSTALL.txt`.
-5. Start vatSys with the Australia profile and enable **QNH_AREA** on the radar display. Open **Tools → Area QNH details** and check the title shows **v0.1.6**. Select an area to read the pressures, UTC validity and Bureau wording. **Refresh now** checks immediately.
+5. Start vatSys with the Australia profile and enable **QNH_AREA** on the radar display. Open **Tools → Area QNH details** and check the version in the title matches the ZIP you installed. Select an area to read the pressures, UTC validity and Bureau wording. **Refresh now** checks immediately.
 
 **Already extracted the ZIP and the plugin won't load?** Close vatSys. In `Plugins\AreaQNH\`, right-click `AreaQNH.dll` and `0Harmony.dll` in turn. Open **Properties → General** for each file, tick **Unblock** wherever it appears and click **OK**. Restart vatSys.
 
@@ -56,6 +56,8 @@ The published text supplies the fixes. To draw a complete division, the plugin c
 
 Built for .NET Framework 4.7.2 against vatSys **0.4.9305.35667**. For the drawing pass, the plugin uses Harmony 2.3.6, the same binary shipped with HoldPlugin 1.0.0 in the Australia profile. It draws into vatSys’s existing map pass, so a client update that changes the renderer can require a plugin update.
 
+Version **0.1.7** fixes a startup fault that could leave both automatic checks and **Refresh now** stuck at the first check time. vatSys closes its splash screen before starting the radar window's message loop. The plugin now keeps checking until the vatSys process exits.
+
 Version **0.1.4** was tested against the 1 December 2026 bulletin and the Australia profile. A replay from 00:57 to 01:00 UTC produced current pressures for all 31 areas and drew the splits in Areas 63 and 70. Two live manual checks with the map unloaded each returned 31 current areas. The regression checks also cover amendments, expiry, gaps in the Bureau feed, damaged cache entries and changes to split boundaries.
 
 ## Source and build
@@ -69,7 +71,7 @@ dotnet build .\Source\Tests\Checks.csproj -c Release '-p:VatSysBin=C:\Program Fi
 .\Source\Tests\bin\Release\net472\AreaQNH.Checks.exe
 ```
 
-On Windows, run the checks with `--windows-ui` to exercise the details window’s refresh button and its automatic change from an upcoming bulletin to a current pressure. The test executable needs access to the vatSys runtime DLLs.
+On Windows, run the checks with `--windows-ui` to exercise automatic and manual checks after the splash screen closes, and the change from an upcoming bulletin to a current pressure. The test executable needs access to the vatSys runtime DLLs.
 
 To install your own build, use `Source\bin\Release\net472\AreaQNH.dll` in the **AreaQNH** installation folder alongside `0Harmony.dll`. If you share the build, include `INSTALL.txt` and `Harmony-LICENSE.txt` from the repository’s `AreaQNH` folder in the ZIP with both DLLs.
 
